@@ -58,6 +58,20 @@ internal static partial class Gedcom7Migration
         ["INFANT"] = ("< 1y", "Infant"),
     };
 
+    // The language tags the migration guide's full mapping gives the 5.5.1 FONE and ROMN types (ROMN, FONE).
+    private static readonly Dictionary<string, string> PhoneticLanguages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["hangul"] = "ko-hang",
+        ["kana"] = "ja-hrkt",
+    };
+
+    private static readonly Dictionary<string, string> RomanisedLanguages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["pinyin"] = "und-Latn-pinyin",
+        ["romaji"] = "ja-Latn",
+        ["wadegiles"] = "zh-Latn-wadegile",
+    };
+
     private static readonly (string Escape, string Keyword)[] CalendarEscapes =
     [
         ("@#DGREGORIAN@", "GREGORIAN"),
@@ -99,6 +113,11 @@ internal static partial class Gedcom7Migration
         {
             node.Children.RemoveAll(child => IsNamePiece(child) && child.Payload.Trim().Length == 0);
             SplitNamePieces(node);
+        }
+
+        if (node.Tag is "NAME" or "PLAC")
+        {
+            MigrateVariations(node);
         }
 
         foreach (var child in node.Children)
@@ -166,6 +185,33 @@ internal static partial class Gedcom7Migration
             name.Children.RemoveAt(i);
             name.Children.InsertRange(i, parts);
         }
+    }
+
+    // 7.0 replaces ROMN and FONE with TRAN, and their TYPE with the LANG that 7.0 requires under a name or place
+    // translation (migration guide, ROMN, FONE). The translations go last, romanised before phonetic as in the
+    // guide's example. The guide maps only five types; for any other type, or none, the language is BCP 47
+    // undetermined: und-Latn for a romanised form, which is in Latin script, and und for a phonetic one.
+    private static void MigrateVariations(Gedcom7Node node)
+    {
+        var romanised = node.Children.FindAll(child => child.Tag == "ROMN");
+        var phonetic = node.Children.FindAll(child => child.Tag == "FONE");
+
+        if (romanised.Count + phonetic.Count == 0)
+        {
+            return;
+        }
+
+        node.Children.RemoveAll(child => child.Tag is "ROMN" or "FONE");
+        node.Children.AddRange(romanised.Select(variation => Translation(variation, RomanisedLanguages, "und-Latn")));
+        node.Children.AddRange(phonetic.Select(variation => Translation(variation, PhoneticLanguages, "und")));
+    }
+
+    private static Gedcom7Node Translation(Gedcom7Node variation, Dictionary<string, string> languages, string undetermined)
+    {
+        var type = variation.Children.Find(child => child.Tag == "TYPE")?.Payload.Trim() ?? string.Empty;
+        var translation = new Gedcom7Node("TRAN", variation.Payload);
+        translation.Children.Add(new Gedcom7Node("LANG", languages.GetValueOrDefault(type, undetermined)));
+        return translation;
     }
 
     private static void MigrateAge(Gedcom7Node age)

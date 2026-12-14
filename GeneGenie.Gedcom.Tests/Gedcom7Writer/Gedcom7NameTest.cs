@@ -21,7 +21,7 @@ public sealed class Gedcom7NameTest : IDisposable
     /// <summary>
     /// ROMN and FONE are replaced by TRAN, with the 5.5.1 type mapped to a language tag.
     /// </summary>
-    [Fact(Skip = Gedcom7SpecTests.Gedcom7Gap.Prefix + "the reader derives SURN 橘 and NSFX 逸勢 from the NAME value and the writer adds them as name pieces the file didn't have; ROMN and FONE also aren't migrated to TRAN with LANG yet")]
+    [Fact]
     public void Romanised_and_phonetic_names_are_written_as_translations()
     {
         var lines = Gedcom7Output.FromGedcom551(
@@ -39,6 +39,47 @@ public sealed class Gedcom7NameTest : IDisposable
     }
 
     /// <summary>
+    /// Each 5.5.1 ROMN or FONE type becomes the language tag the migration guide's full mapping gives it, whatever
+    /// the case of the type.
+    /// </summary>
+    /// <param name="variation">The 5.5.1 lines of the variation, separated by |.</param>
+    /// <param name="language">The LANG line expected under the TRAN.</param>
+    [Theory]
+    [InlineData("2 FONE Jon /Smit/|3 TYPE hangul", "3 LANG ko-hang")]
+    [InlineData("2 FONE Jon /Smit/|3 TYPE kana", "3 LANG ja-hrkt")]
+    [InlineData("2 ROMN Jon /Smit/|3 TYPE pinyin", "3 LANG und-Latn-pinyin")]
+    [InlineData("2 ROMN Jon /Smit/|3 TYPE romaji", "3 LANG ja-Latn")]
+    [InlineData("2 ROMN Jon /Smit/|3 TYPE wadegiles", "3 LANG zh-Latn-wadegile")]
+    [InlineData("2 FONE Jon /Smit/|3 TYPE KANA", "3 LANG ja-hrkt")]
+    [InlineData("2 ROMN Jon /Smit/|3 TYPE Romaji", "3 LANG ja-Latn")]
+    public void Variation_type_is_written_as_the_language_of_the_translation(string variation, string language)
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, ["0 @I1@ INDI", "1 NAME John /Smith/", .. variation.Split('|')]);
+
+        Assert.Equal(["1 NAME John /Smith/", "2 TRAN Jon /Smit/", language], Gedcom7Output.Structure(lines, "1 NAME John /Smith/"));
+    }
+
+    /// <summary>
+    /// GEDCOM 7.0 needs a LANG under a name translation, but the migration guide maps only its five 5.5.1 types. A
+    /// variation with a user-defined type or none gets the BCP 47 undetermined language: und-Latn for ROMN, since a
+    /// romanised name is in Latin script (as the guide's own pinyin mapping, und-Latn-pinyin, says), and plain und for
+    /// FONE, whose script 5.5.1 doesn't say.
+    /// </summary>
+    /// <param name="variation">The 5.5.1 lines of the variation, separated by |.</param>
+    /// <param name="language">The LANG line expected under the TRAN.</param>
+    [Theory]
+    [InlineData("2 ROMN Jon /Smit/|3 TYPE ala-lc", "3 LANG und-Latn")]
+    [InlineData("2 FONE Jon /Smit/|3 TYPE ipa", "3 LANG und")]
+    [InlineData("2 ROMN Jon /Smit/", "3 LANG und-Latn")]
+    [InlineData("2 FONE Jon /Smit/", "3 LANG und")]
+    public void Variation_without_a_mapped_type_is_written_with_an_undetermined_language(string variation, string language)
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, ["0 @I1@ INDI", "1 NAME John /Smith/", .. variation.Split('|')]);
+
+        Assert.Equal(["1 NAME John /Smith/", "2 TRAN Jon /Smit/", language], Gedcom7Output.Structure(lines, "1 NAME John /Smith/"));
+    }
+
+    /// <summary>
     /// GEDCOM 7.0 name pieces aren't comma separated, so each part of a 5.5.1 piece is written on its own.
     /// </summary>
     [Fact]
@@ -52,13 +93,63 @@ public sealed class Gedcom7NameTest : IDisposable
     }
 
     /// <summary>
-    /// A GEDCOM 7.0 name piece needs a payload, so the empty pieces the 5.5.1 writer adds are left out.
+    /// The reader splits the NAME value into pieces, but a 5.5.1 file without piece lines has none to migrate,
+    /// so the 7.0 NAME structure has no piece lines either.
+    /// </summary>
+    [Fact]
+    public void Name_without_piece_lines_is_written_without_pieces()
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 NAME John /Smith/ Jr.");
+
+        Assert.Equal(["1 NAME John /Smith/ Jr."], Gedcom7Output.Structure(lines, "1 NAME John /Smith/ Jr."));
+    }
+
+    /// <summary>
+    /// A piece line that the 5.5.1 file has is migrated, while the pieces the reader takes from the NAME value are not.
+    /// </summary>
+    [Fact]
+    public void Name_piece_in_the_file_is_written_on_its_own()
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 NAME John /Smith/", "2 SURN Smith");
+
+        Assert.Equal(["1 NAME John /Smith/", "2 SURN Smith"], Gedcom7Output.Structure(lines, "1 NAME John /Smith/"));
+    }
+
+    /// <summary>
+    /// The reader keeps the prefix it takes from the NAME value over the NPFX line, but the file has the NPFX piece,
+    /// so it is migrated.
+    /// </summary>
+    [Fact]
+    public void Name_prefix_in_the_file_is_written_when_the_name_value_has_it_too()
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 NAME Prof. John /Smith/", "2 NPFX Prof.");
+
+        Assert.Equal(["1 NAME Prof. John /Smith/", "2 NPFX Prof."], Gedcom7Output.Structure(lines, "1 NAME Prof. John /Smith/"));
+    }
+
+    /// <summary>
+    /// A piece that calling code sets is written, even when it matches the piece the reader took from the NAME value.
+    /// </summary>
+    [Fact]
+    public void Name_piece_set_in_code_is_written()
+    {
+        var database = GedcomRecordReader.CreateReader(files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", "1 NAME John /Smith/")), replaceXRefs: false).Database;
+        database.Individuals.Single().Names.Single().Given = "John";
+
+        var lines = Gedcom7Output.FromDatabase(files, database);
+
+        Assert.Equal(["1 NAME John /Smith/", "2 GIVN John"], Gedcom7Output.Structure(lines, "1 NAME John /Smith/"));
+    }
+
+    /// <summary>
+    /// A GEDCOM 7.0 name piece needs a payload, so an empty piece is left out. Here the reader empties the surname
+    /// prefix it split from the NAME value, because the SURN line gives the whole surname (issue #103).
     /// </summary>
     [Fact]
     public void Empty_name_pieces_are_left_out()
     {
-        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 NAME John /Smith/");
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 NAME Hendrik /van Veen/", "2 SURN van Veen");
 
-        Assert.DoesNotContain(Gedcom7Output.Structure(lines, "1 NAME John /Smith/"), line => line.Split(' ').Length < 3);
+        Assert.Equal(["1 NAME Hendrik /van Veen/", "2 SURN van Veen"], Gedcom7Output.Structure(lines, "1 NAME Hendrik /van Veen/"));
     }
 }

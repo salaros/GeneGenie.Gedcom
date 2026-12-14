@@ -5111,11 +5111,8 @@ public class GedcomRecordReader
                 case "NPFX":
                     if (lineValueType == GedcomLineValueType.DataType)
                     {
-                        // Prefix from NAME has priority
-                        if (string.IsNullOrEmpty(name.Prefix))
-                        {
-                            name.Prefix = lineValue;
-                        }
+                        // Prefix from NAME has priority. Setting it again records that the file has the piece.
+                        name.Prefix = string.IsNullOrEmpty(name.Prefix) ? lineValue : name.Prefix;
                     }
 
                     break;

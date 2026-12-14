@@ -106,6 +106,13 @@ internal class GedcomStreamWriter : StreamWriter
     public bool AllowTabsSave { get; set; }
 
     /// <summary>
+    /// Gets a value indicating whether a name writes only the name pieces that were given, by a piece line in the
+    /// file or by calling code, and leaves out those derived from the NAME value. The GEDCOM 5.5.1 output writes
+    /// every piece; the GEDCOM 7.0 writer, which migrates this output, sets this so it doesn't add pieces.
+    /// </summary>
+    public bool WritesOnlyGivenNamePieces { get; init; }
+
+    /// <summary>
     /// Writes a character to the stream.
     /// </summary>
     /// <param name="value">The character to write to the stream.</param>

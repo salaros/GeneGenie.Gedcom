@@ -59,7 +59,7 @@ public static class Gedcom7RecordWriter
     private static string RenderAsGedcom551(GedcomDatabase database)
     {
         using var buffer = new MemoryStream();
-        GedcomRecordWriter.OutputGedcom(database, buffer);
+        GedcomRecordWriter.OutputGedcomForMigration(database, buffer);
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
 }
