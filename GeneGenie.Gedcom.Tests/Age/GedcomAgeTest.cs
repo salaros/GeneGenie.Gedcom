@@ -77,4 +77,26 @@ public sealed class GedcomAgeTest : IDisposable
 
         Assert.Equal(42, reader.Database.Individuals.Single().Death.Age.Years);
     }
+
+    /// <summary>
+    /// GEDCOM 5.5.1 allows the words CHILD, INFANT and STILLBORN as an age, in any case. Saving the file
+    /// writes the word back, rather than replacing it with a number of years the file never gave.
+    /// </summary>
+    /// <param name="value">The AGE value as written in the file.</param>
+    /// <param name="expected">The AGE value the saved file holds.</param>
+    [Theory]
+    [InlineData("CHILD", "CHILD")]
+    [InlineData("INFANT", "INFANT")]
+    [InlineData("STILLBORN", "STILLBORN")]
+    [InlineData("child", "CHILD")]
+    public void Age_word_is_saved_as_it_was_read(string value, string expected)
+    {
+        var path = files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", "1 NAME Jane /Doe/", "1 DEAT", $"2 AGE {value}"));
+        var database = GedcomRecordReader.CreateReader(path).Database;
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(database, output);
+
+        Assert.Contains($"2 AGE {expected}", File.ReadAllLines(output));
+    }
 }

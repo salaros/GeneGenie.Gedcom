@@ -21,6 +21,10 @@ public class GedcomAge
     private int months = -1;
     private int days = -1;
 
+    // The GEDCOM 5.5.1 age word (CHILD, INFANT or STILLBORN) the age was read from, written back in place
+    // of the numbers it stands for. Null when the age wasn't read from a word, or has changed since.
+    private string word;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="GedcomAge"/> class.
     /// </summary>
@@ -49,6 +53,7 @@ public class GedcomAge
             if (value != equality)
             {
                 equality = value;
+                word = null;
                 Changed();
             }
         }
@@ -102,6 +107,7 @@ public class GedcomAge
             if (value != years)
             {
                 years = value;
+                word = null;
                 Changed();
             }
         }
@@ -122,6 +128,7 @@ public class GedcomAge
             if (value != months)
             {
                 months = value;
+                word = null;
                 Changed();
             }
         }
@@ -142,6 +149,7 @@ public class GedcomAge
             if (value != days)
             {
                 days = value;
+                word = null;
                 Changed();
             }
         }
@@ -165,6 +173,7 @@ public class GedcomAge
             age.Database = database;
             age.Equality = -1;
             age.Years = 1;
+            age.word = "INFANT";
         }
         else if (string.Compare(str, "CHILD", true) == 0)
         {
@@ -172,6 +181,7 @@ public class GedcomAge
             age.Database = database;
             age.Equality = -1;
             age.Years = 8;
+            age.word = "CHILD";
         }
         else if (string.Compare(str, "STILLBORN", true) == 0)
         {
@@ -181,6 +191,7 @@ public class GedcomAge
             age.Years = 0;
             age.Months = 0;
             age.Days = 0;
+            age.word = "STILLBORN";
         }
         else
         {
@@ -300,9 +311,14 @@ public class GedcomAge
         tw.Write(level);
         tw.Write(" AGE ");
 
-        // never write out INFANT CHILD, this potentially loses information,
+        // An age read from a word, and not changed since, is written as that word.
+        // Otherwise, never write out INFANT CHILD, this potentially loses information,
         // always write out < 1 or < 8  and includes months days if set
-        if (StillBorn)
+        if (word != null)
+        {
+            tw.Write(word);
+        }
+        else if (StillBorn)
         {
             tw.Write("STILLBORN");
         }

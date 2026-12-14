@@ -714,6 +714,9 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
             case "DHEBREW":
                 DateType = GedcomDateType.Hebrew;
                 break;
+            case "DFRENCH R":
+                DateType = GedcomDateType.French;
+                break;
             case "DROMAN":
                 DateType = GedcomDateType.Roman;
                 break;
@@ -734,12 +737,23 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
 
         Calendar calendar = null;
 
+        dateTime1 = null;
+        dateTime2 = null;
+
+        partsParsed1 = 0;
+        partsParsed2 = 0;
+
         switch (DateType)
         {
             case GedcomDateType.French:
-                // TODO: no FrenCalendar!
+            case GedcomDateType.Roman:
+            case GedcomDateType.Unknown:
+                // .NET has no French Republican calendar, and GEDCOM 5.5.1 leaves the Roman and unknown
+                // calendars "for future definition", so the date is kept as text, with no DateTime to
+                // compare it by.
                 Date1 = dataString;
-                throw new NotImplementedException();
+                textAsParsed = textWithoutCalendar;
+                return;
             case GedcomDateType.Gregorian:
                 calendar = new GregorianCalendar();
                 Date1 = dataString;
@@ -752,19 +766,9 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
                 calendar = new JulianCalendar();
                 Date1 = dataString;
                 break;
-            case GedcomDateType.Roman:
-                // TODO: no RomanCalendar!
-                Date1 = dataString;
-                throw new NotImplementedException();
         }
 
         string[] dateSplit = SplitDateString(dataString);
-
-        dateTime1 = null;
-        dateTime2 = null;
-
-        partsParsed1 = 0;
-        partsParsed2 = 0;
 
         if (dateSplit.Length == 1)
         {

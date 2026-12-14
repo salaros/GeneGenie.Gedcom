@@ -33,6 +33,9 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
     // upon setting the name
     private string surname;
 
+    // The surname text between the NAME slashes, kept as read when SURN lists the same surname with commas.
+    private string surnameAsNameText;
+
     private string surnameSoundex;
     private string firstnameSoundex;
 
@@ -279,6 +282,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             if (surname != value)
             {
                 surname = value;
+                surnameAsNameText = null;
                 surnameSoundex = Util.GenerateSoundex(surname);
                 builtName = null;
                 Changed();
@@ -375,6 +379,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             if (surnamePrefix != value)
             {
                 surnamePrefix = value;
+                surnameAsNameText = null;
                 builtName = null;
                 Changed();
             }
@@ -761,18 +766,18 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
 
             foreach (GedcomVariation variation in PhoneticVariations)
             {
+                sw.Write(Environment.NewLine);
                 sw.Write(levelPlusOne);
                 sw.Write(" FONE ");
                 string line = variation.Value.Replace("@", "@@");
                 sw.Write(line);
-                sw.Write(Environment.NewLine);
                 if (!string.IsNullOrEmpty(variation.VariationType))
                 {
+                    sw.Write(Environment.NewLine);
                     sw.Write(levelPlusTwo);
                     sw.Write(" TYPE ");
                     line = variation.VariationType.Replace("@", "@@");
                     sw.Write(line);
-                    sw.Write(Environment.NewLine);
                 }
             }
         }
@@ -791,18 +796,18 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
 
             foreach (GedcomVariation variation in RomanizedVariations)
             {
+                sw.Write(Environment.NewLine);
                 sw.Write(levelPlusOne);
                 sw.Write(" ROMN ");
                 string line = variation.Value.Replace("@", "@@");
                 sw.Write(variation.Value);
-                sw.Write(Environment.NewLine);
                 if (!string.IsNullOrEmpty(variation.VariationType))
                 {
+                    sw.Write(Environment.NewLine);
                     sw.Write(levelPlusTwo);
                     sw.Write(" TYPE ");
                     line = variation.VariationType.Replace("@", "@@");
                     sw.Write(line);
-                    sw.Write(Environment.NewLine);
                 }
             }
         }
@@ -872,15 +877,22 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
         }
 
         name.Append("/");
-        if (!string.IsNullOrEmpty(surnamePrefix))
+        if (surnameAsNameText != null)
         {
-            name.Append(surnamePrefix);
-            name.Append(" ");
+            name.Append(surnameAsNameText);
         }
-
-        if (!string.IsNullOrEmpty(surname))
+        else
         {
-            name.Append(surname);
+            if (!string.IsNullOrEmpty(surnamePrefix))
+            {
+                name.Append(surnamePrefix);
+                name.Append(" ");
+            }
+
+            if (!string.IsNullOrEmpty(surname))
+            {
+                name.Append(surname);
+            }
         }
 
         name.Append("/");
@@ -901,5 +913,38 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
         }
 
         return name;
+    }
+
+    /// <summary>
+    /// Takes a SURN piece that lists, with commas, the same surname the NAME line shows. GEDCOM 5.5.1 separates
+    /// the parts of a name piece with commas, so SURN "Hernandez, Martinez" is the surname of NAME
+    /// "Juan /Hernandez Martinez/". The SURN list becomes the surname, no part of it is kept as a surname prefix,
+    /// and the NAME line keeps the surname text as it was read.
+    /// </summary>
+    /// <param name="surnamePiece">The SURN value.</param>
+    /// <returns><c>true</c> if the SURN value lists the NAME surname and was taken; otherwise <c>false</c>.</returns>
+    internal bool TrySetSurnameListedOnNameLine(string surnamePiece)
+    {
+        if (string.IsNullOrEmpty(surnamePiece) || !surnamePiece.Contains(','))
+        {
+            return false;
+        }
+
+        var nameText = string.IsNullOrEmpty(surnamePrefix) ? surname : surnamePrefix + " " + surname;
+        if (!NameParts(surnamePiece).SequenceEqual(NameParts(nameText), StringComparer.Ordinal))
+        {
+            return false;
+        }
+
+        SurnamePrefix = string.Empty;
+        Surname = surnamePiece;
+        surnameAsNameText = nameText;
+        builtName = null;
+        return true;
+    }
+
+    private static string[] NameParts(string text)
+    {
+        return (text ?? string.Empty).Split([',', ' '], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
     }
 }

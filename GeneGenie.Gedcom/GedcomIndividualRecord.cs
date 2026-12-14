@@ -1508,6 +1508,14 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                     break;
             }
 
+            if (link.Status != ChildLinkageStatus.Unknown)
+            {
+                tw.Write(Environment.NewLine);
+                tw.Write((Level + 2).ToString());
+                tw.Write(" STAT ");
+                tw.Write(link.Status.ToString().ToLowerInvariant());
+            }
+
             link.OutputCustomTags(tw, Level + 2);
         }
 

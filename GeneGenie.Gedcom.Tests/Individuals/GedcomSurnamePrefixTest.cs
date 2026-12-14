@@ -213,6 +213,64 @@ public sealed class GedcomSurnamePrefixTest : IDisposable
         Assert.DoesNotContain(File.ReadAllLines(output), line => line.StartsWith("2 SPFX", StringComparison.Ordinal) && line.Trim() != "2 SPFX");
     }
 
+    /// <summary>
+    /// GEDCOM 5.5.1 separates the parts of a name piece with commas, so a SURN that lists the surnames on the NAME
+    /// line must leave that line as it was read, not add the first surname again as a prefix.
+    /// </summary>
+    [Fact]
+    public void Comma_separated_surname_part_is_written_back_with_the_name_line_unchanged()
+    {
+        var reader = ReadCommaSeparatedSurname();
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(reader.Database, output);
+
+        Assert.Contains("1 NAME Juan /Hernandez Martinez/", File.ReadAllLines(output));
+    }
+
+    /// <summary>
+    /// A comma-separated SURN is written back as the list it was read as.
+    /// </summary>
+    [Fact]
+    public void Comma_separated_surname_part_is_written_back_as_read()
+    {
+        var reader = ReadCommaSeparatedSurname();
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(reader.Database, output);
+
+        Assert.Contains("2 SURN Hernandez, Martinez", File.ReadAllLines(output));
+    }
+
+    /// <summary>
+    /// A comma between the slashes of a NAME line with no name pieces is part of the name as given, so it is kept.
+    /// </summary>
+    [Fact]
+    public void Comma_inside_the_surname_of_a_name_line_without_pieces_is_written_back_unchanged()
+    {
+        var reader = GedcomRecordReader.CreateReader(files.Write(Person("1 NAME Juan /Hernandez,Martinez/")));
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(reader.Database, output);
+
+        Assert.Contains("1 NAME Juan /Hernandez,Martinez/", File.ReadAllLines(output));
+    }
+
+    /// <summary>
+    /// A NAME line that already shows the surname as a comma list, with a SURN giving the same list, is written
+    /// back as read, without the first surname repeated as a prefix.
+    /// </summary>
+    [Fact]
+    public void Comma_listed_surname_on_the_name_line_and_in_the_surname_part_is_written_back_unchanged()
+    {
+        var reader = GedcomRecordReader.CreateReader(files.Write(Person("1 NAME Juan /Hernandez, Martinez/", "2 GIVN Juan", "2 SURN Hernandez, Martinez")));
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(reader.Database, output);
+
+        Assert.Contains("1 NAME Juan /Hernandez, Martinez/", File.ReadAllLines(output));
+    }
+
     private static GedcomName SingleName(GedcomRecordReader reader)
     {
         return reader.Database.Individuals.Single().Names.Single();
@@ -221,6 +279,11 @@ public sealed class GedcomSurnamePrefixTest : IDisposable
     private static IEnumerable<string> Person(params string[] nameLines)
     {
         return TempGedcomFiles.Gedcom("UTF-8", ["0 @I1@ INDI", .. nameLines]);
+    }
+
+    private GedcomRecordReader ReadCommaSeparatedSurname()
+    {
+        return GedcomRecordReader.CreateReader(files.Write(Person("1 NAME Juan /Hernandez Martinez/", "2 GIVN Juan", "2 SURN Hernandez, Martinez")));
     }
 
     private GedcomRecordReader ReadSurnameKeptInOnePart()

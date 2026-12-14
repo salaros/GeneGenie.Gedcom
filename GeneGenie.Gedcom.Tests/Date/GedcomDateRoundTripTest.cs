@@ -47,6 +47,40 @@ public sealed class GedcomDateRoundTripTest : IDisposable
     }
 
     /// <summary>
+    /// A French Republican date keeps its @#DFRENCH R@ escape when saved. Without it the date would be
+    /// read as an invalid Gregorian date, as VEND is not a Gregorian month.
+    /// </summary>
+    [Fact]
+    public void French_republican_date_is_saved_with_its_calendar_escape()
+    {
+        var database = Read("@#DFRENCH R@ 1 VEND 10");
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(database, output);
+
+        Assert.Contains("2 DATE @#DFRENCH R@ 1 VEND 10", File.ReadAllLines(output));
+    }
+
+    /// <summary>
+    /// GEDCOM 5.5.1 lists @#DROMAN@ and @#DUNKNOWN@ as calendar escapes "for future definition". The
+    /// library can't interpret such a date, but a file that has one must still load, and the date must be
+    /// saved with its escape and text as they were read.
+    /// </summary>
+    /// <param name="date">The date as written in the file.</param>
+    [Theory]
+    [InlineData("@#DROMAN@ 71")]
+    [InlineData("@#DUNKNOWN@ 71")]
+    public void Date_in_a_calendar_for_future_definition_is_saved_as_it_was_read(string date)
+    {
+        var database = Read(date);
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(database, output);
+
+        Assert.Contains($"2 DATE {date}", File.ReadAllLines(output));
+    }
+
+    /// <summary>
     /// DateString gives the date as it was read, rather than with a period added by the interpretation.
     /// </summary>
     /// <param name="date">The date as written in the file.</param>

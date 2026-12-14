@@ -830,7 +830,7 @@ public abstract class GedcomRecord
             {
                 sw.Write(Environment.NewLine);
                 sw.Write((Level + 2).ToString());
-                sw.Write(" REFN ");
+                sw.Write(" TYPE ");
                 line = UserReferenceType.Replace("@", "@@");
                 sw.Write(line);
             }

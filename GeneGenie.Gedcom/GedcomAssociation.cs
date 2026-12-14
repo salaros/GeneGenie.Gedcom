@@ -94,20 +94,23 @@ public class GedcomAssociation : GedcomRecord, IComparable, IComparable<GedcomAs
         tw.Write(Individual);
         tw.Write("@");
 
-        string levelPlusOne = (Level + 1).ToString();
-
-        tw.Write(Environment.NewLine);
-        tw.Write(levelPlusOne);
-        tw.Write(" RELA ");
-
-        string line = Description.Replace("@", "@@");
-        if (line.Length > 25)
+        if (!string.IsNullOrEmpty(Description))
         {
-            Util.SplitText(tw, line, Level + 1, 25, 1, true);
-        }
-        else
-        {
-            tw.Write(line);
+            string levelPlusOne = (Level + 1).ToString();
+
+            tw.Write(Environment.NewLine);
+            tw.Write(levelPlusOne);
+            tw.Write(" RELA ");
+
+            string line = Description.Replace("@", "@@");
+            if (line.Length > 25)
+            {
+                Util.SplitText(tw, line, Level + 1, 25, 1, true);
+            }
+            else
+            {
+                tw.Write(line);
+            }
         }
 
         OutputStandard(tw);

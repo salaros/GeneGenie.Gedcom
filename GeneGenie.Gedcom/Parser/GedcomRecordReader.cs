@@ -523,17 +523,6 @@ public class GedcomRecordReader
 
             repoCitations = null;
 
-            // find any sources without a title and give them one, happens with Database1.ged,
-            // could be bad parsing, not sure, try and make up for it anyway
-            int missingSourceTitleCount = 1;
-            foreach (GedcomSourceRecord source in Database.Sources)
-            {
-                if (string.IsNullOrEmpty(source.Title))
-                {
-                    source.Title = string.Format("Source {0}", missingSourceTitleCount++);
-                }
-            }
-
             Database.Name = gedcomFile;
         }
 
@@ -5173,7 +5162,14 @@ public class GedcomRecordReader
                             // NAME "Hendrik /van Veen/" is split into prefix "van" and surname "Veen". If SURN
                             // then gives the whole "van Veen", the file keeps the surname in one part, so the
                             // prefix split from NAME is dropped rather than repeated (issue #103).
-                            // A prefix set explicitly by SPFX is left alone.
+                            // A prefix set explicitly by SPFX is left alone. SURN "Hernandez, Martinez" lists, with
+                            // 5.5.1 commas, the surname of NAME "Juan /Hernandez Martinez/", so NAME is kept as read.
+                            if (!ReferenceEquals(name, nameWithExplicitSurnamePrefix)
+                                && name.TrySetSurnameListedOnNameLine(lineValue))
+                            {
+                                break;
+                            }
+
                             if (!ReferenceEquals(name, nameWithExplicitSurnamePrefix)
                                 && !string.IsNullOrEmpty(name.SurnamePrefix)
                                 && lineValue.StartsWith(name.SurnamePrefix + " ", StringComparison.OrdinalIgnoreCase))

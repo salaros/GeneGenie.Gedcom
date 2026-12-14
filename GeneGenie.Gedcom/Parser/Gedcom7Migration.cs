@@ -1,0 +1,308 @@
+// <copyright file="Gedcom7Migration.cs" company="GeneGenie.com">
+// Copyright (c) GeneGenie.com. All Rights Reserved.
+// Licensed under the GNU Affero General Public License v3.0. See LICENSE in the project root for license information.
+// </copyright>
+
+namespace GeneGenie.Gedcom.Parser;
+
+/// <summary>
+/// Changes GEDCOM 5.5.1 structures into their GEDCOM 7.0 form, following the specification's migration guide
+/// (https://gedcom.io/migrate/).
+/// </summary>
+internal static partial class Gedcom7Migration
+{
+    // The ROLE enumeration, by its values and by the names the specification gives them.
+    private static readonly Dictionary<string, string> Roles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["CHIL"] = "CHIL",
+        ["Child"] = "CHIL",
+        ["CLERGY"] = "CLERGY",
+        ["FATH"] = "FATH",
+        ["Father"] = "FATH",
+        ["FRIEND"] = "FRIEND",
+        ["GODP"] = "GODP",
+        ["Godparent"] = "GODP",
+        ["HUSB"] = "HUSB",
+        ["Husband"] = "HUSB",
+        ["MOTH"] = "MOTH",
+        ["Mother"] = "MOTH",
+        ["MULTIPLE"] = "MULTIPLE",
+        ["NGHBR"] = "NGHBR",
+        ["Neighbor"] = "NGHBR",
+        ["Neighbour"] = "NGHBR",
+        ["OFFICIATOR"] = "OFFICIATOR",
+        ["PARENT"] = "PARENT",
+        ["SPOU"] = "SPOU",
+        ["Spouse"] = "SPOU",
+        ["WIFE"] = "WIFE",
+        ["WITN"] = "WITN",
+        ["Witness"] = "WITN",
+    };
+
+    private static readonly Dictionary<string, string> MediaTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["bmp"] = "image/bmp",
+        ["gif"] = "image/gif",
+        ["jpeg"] = "image/jpeg",
+        ["ole"] = "application/ole",
+        ["pcx"] = "image/vnd.zbrush.pcx",
+        ["tiff"] = "image/tiff",
+        ["wav"] = "audio/wav",
+    };
+
+    // The GEDCOM 5.5.1 age words 7.0 removed, with the age the migration guide says each meant and a phrase
+    // that keeps the word. STILLBORN isn't here: the guide asks for more than a new age for it.
+    private static readonly Dictionary<string, (string Age, string Phrase)> AgeWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["CHILD"] = ("< 8y", "Child"),
+        ["INFANT"] = ("< 1y", "Infant"),
+    };
+
+    private static readonly (string Escape, string Keyword)[] CalendarEscapes =
+    [
+        ("@#DGREGORIAN@", "GREGORIAN"),
+        ("@#DJULIAN@", "JULIAN"),
+        ("@#DHEBREW@", "HEBREW"),
+        ("@#DFRENCH R@", "FRENCH_R"),
+        ("@#DROMAN@", "_ROMAN"),
+        ("@#DUNKNOWN@", "_UNKNOWN"),
+    ];
+
+    /// <summary>
+    /// Migrates the records in place.
+    /// </summary>
+    /// <param name="records">The level 0 structures, header and trailer left out.</param>
+    /// <param name="sourceSystem">The 5.5.1 header's SOUR, the system whose record ids RIN holds.</param>
+    public static void Migrate(List<Gedcom7Node> records, string sourceSystem)
+    {
+        records.RemoveAll(record => record.Tag == "SUBN");
+
+        foreach (var record in records)
+        {
+            if (record.Tag == "NOTE")
+            {
+                record.Tag = "SNOTE";
+            }
+
+            if (record.Tag == "OBJE")
+            {
+                MoveTitleUnderFiles(record);
+            }
+
+            MigrateSubstructures(record, sourceSystem);
+        }
+    }
+
+    private static void MigrateSubstructures(Gedcom7Node node, string sourceSystem)
+    {
+        if (node.Tag == "NAME")
+        {
+            node.Children.RemoveAll(child => IsNamePiece(child) && child.Payload.Trim().Length == 0);
+            SplitNamePieces(node);
+        }
+
+        foreach (var child in node.Children)
+        {
+            MigrateIdentifier(child, sourceSystem);
+
+            if (child.Tag == "NOTE" && Gedcom7Node.IsPointer(child.Payload))
+            {
+                child.Tag = "SNOTE";
+            }
+
+            if (child.Tag == "AGE")
+            {
+                MigrateAge(child);
+            }
+
+            if (child.Tag == "RELA")
+            {
+                MigrateRelation(child);
+            }
+
+            if (node.Tag == "FILE" && child.Tag == "FORM" && MediaTypes.TryGetValue(child.Payload, out var mediaType))
+            {
+                child.Payload = mediaType;
+            }
+
+            if (child.Tag == "DATE")
+            {
+                MigrateDate(child);
+            }
+
+            if (IsEnumeration(node.Tag, child.Tag))
+            {
+                child.Payload = child.Payload.ToUpperInvariant();
+            }
+
+            MigrateSubstructures(child, sourceSystem);
+        }
+    }
+
+    private static bool IsNamePiece(Gedcom7Node node)
+    {
+        return node.Tag is "NPFX" or "GIVN" or "NICK" or "SPFX" or "SURN" or "NSFX";
+    }
+
+    // 5.5.1 separates the parts of a name piece with commas; 7.0 repeats the piece instead, so
+    // SURN "Hernandez, Martinez" becomes SURN Hernandez and SURN Martinez (migration guide, Name Piece Values).
+    // The guide's example algorithm that joins the parts back into one piece is not used: it would join the
+    // Hernandez example itself, so SPFX "de, la" also becomes two pieces.
+    private static void SplitNamePieces(Gedcom7Node name)
+    {
+        for (var i = name.Children.Count - 1; i >= 0; i--)
+        {
+            var piece = name.Children[i];
+
+            if (!IsNamePiece(piece) || !piece.Payload.Contains(','))
+            {
+                continue;
+            }
+
+            var parts = piece.Payload
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(part => new Gedcom7Node(piece.Tag, part));
+
+            name.Children.RemoveAt(i);
+            name.Children.InsertRange(i, parts);
+        }
+    }
+
+    private static void MigrateAge(Gedcom7Node age)
+    {
+        age.Payload = age.Payload.TrimEnd(' ');
+
+        if (AgeWords.TryGetValue(age.Payload, out var word))
+        {
+            age.Payload = word.Age;
+            age.Children.Insert(0, new Gedcom7Node("PHRASE", word.Phrase));
+        }
+    }
+
+    private static void MigrateRelation(Gedcom7Node relation)
+    {
+        relation.Tag = "ROLE";
+
+        if (Roles.TryGetValue(relation.Payload.Trim(), out var role))
+        {
+            relation.Payload = role;
+            return;
+        }
+
+        relation.Children.Insert(0, new Gedcom7Node("PHRASE", relation.Payload));
+        relation.Payload = "OTHER";
+    }
+
+    private static void MoveTitleUnderFiles(Gedcom7Node record)
+    {
+        var title = record.Children.Find(child => child.Tag == "TITL");
+
+        if (title == null)
+        {
+            return;
+        }
+
+        record.Children.Remove(title);
+
+        foreach (var file in record.Children.Where(child => child.Tag == "FILE" && !child.Children.Exists(sub => sub.Tag == "TITL")))
+        {
+            file.Children.Add(new Gedcom7Node("TITL", title.Payload));
+        }
+    }
+
+    private static void MigrateIdentifier(Gedcom7Node node, string sourceSystem)
+    {
+        const string Terms = "https://gedcom.io/terms/v7/";
+        var type = node.Tag switch
+        {
+            "AFN" => Terms + "AFN",
+            "RIN" when sourceSystem.Length > 0 => $"{Terms}RIN#{sourceSystem}",
+            "RIN" => Terms + "RIN",
+            "RFN" => Terms + "RFN",
+            _ => null,
+        };
+
+        if (type == null)
+        {
+            return;
+        }
+
+        var colon = node.Payload.IndexOf(':');
+
+        if (node.Tag == "RFN" && colon > 0)
+        {
+            type += "#" + node.Payload[..colon];
+            node.Payload = node.Payload[(colon + 1)..];
+        }
+
+        node.Tag = "EXID";
+        node.Children.Insert(0, new Gedcom7Node("TYPE", type));
+    }
+
+    private static void MigrateDate(Gedcom7Node date)
+    {
+        var written = date.Payload;
+        date.Payload = CalendarKeywords(LaterOfDualYears(EarliestFirst(written)));
+
+        if (DualYear().IsMatch(written))
+        {
+            date.Children.Insert(0, new Gedcom7Node("PHRASE", written));
+        }
+    }
+
+    private static string EarliestFirst(string date)
+    {
+        var and = date.IndexOf(" AND ", StringComparison.Ordinal);
+
+        if (!date.StartsWith("BET ", StringComparison.Ordinal) || and < 0)
+        {
+            return date;
+        }
+
+        var parsed = new GedcomDate();
+        parsed.ParseDateString(date);
+
+        if (parsed.DateTime1 > parsed.DateTime2)
+        {
+            return $"BET {date[(and + 5)..]} AND {date[4..and]}";
+        }
+
+        return date;
+    }
+
+    private static string LaterOfDualYears(string date)
+    {
+        return DualYear().Replace(date, match =>
+        {
+            var year = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+            var digits = match.Groups[2].Value;
+            var scale = (int)Math.Pow(10, digits.Length);
+            var later = year - (year % scale) + int.Parse(digits, CultureInfo.InvariantCulture);
+            return (later < year ? later + scale : later).ToString(CultureInfo.InvariantCulture);
+        });
+    }
+
+    [GeneratedRegex(@"\b(\d{3,4})/(\d{1,2})\b")]
+    private static partial Regex DualYear();
+
+    private static string CalendarKeywords(string date)
+    {
+        foreach (var (escape, keyword) in CalendarEscapes)
+        {
+            date = date.Replace(escape, keyword, StringComparison.Ordinal);
+        }
+
+        return date;
+    }
+
+    private static bool IsEnumeration(string parentTag, string tag)
+    {
+        return (parentTag, tag) switch
+        {
+            (_, "PEDI" or "RESN" or "MEDI") => true,
+            ("FAMC", "STAT") => true,
+            ("NAME", "TYPE") => true,
+            _ => false,
+        };
+    }
+}
