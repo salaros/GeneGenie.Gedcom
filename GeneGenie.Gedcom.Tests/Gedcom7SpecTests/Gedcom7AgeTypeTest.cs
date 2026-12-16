@@ -38,24 +38,28 @@ public class Gedcom7AgeTypeTest
     }
 
     /// <summary>
-    /// 7.0 added weeks: <c>weeks = Integer %x77</c>.
+    /// 7.0 added weeks: <c>weeks = Integer %x77</c>. GedcomAge has no weeks, so they are kept as days, seven to a
+    /// week, which 5.5.1 (which has no weeks) can also write. -1 means the age gives no years or no months.
     /// </summary>
     /// <param name="payload">The AGE payload.</param>
-    [Theory(Skip = Gedcom7Gap.Prefix + "GedcomAge has no weeks, and an age that holds weeks isn't read at all.")]
-    [InlineData("8w")]
-    [InlineData("8w 3d")]
-    [InlineData("35y 11m 2w 1d")]
-    public void Age_with_weeks_is_read(string payload)
+    /// <param name="years">The years the age gives.</param>
+    /// <param name="months">The months the age gives.</param>
+    /// <param name="days">The days the age gives, with its weeks.</param>
+    [Theory]
+    [InlineData("8w", -1, -1, 56)]
+    [InlineData("8w 3d", -1, -1, 59)]
+    [InlineData("35y 11m 2w 1d", 35, 11, 15)]
+    public void Age_with_weeks_is_read(string payload, int years, int months, int days)
     {
         var age = GedcomAge.Parse(payload, new GedcomDatabase());
 
-        Assert.NotNull(age);
+        Assert.Equal((years, months, days), (age.Years, age.Months, age.Days));
     }
 
     /// <summary>
     /// <c>Age = [[ageBound D] ageDuration]</c> may be empty, which is how an age given only as a PHRASE is written.
     /// </summary>
-    [Fact(Skip = Gedcom7Gap.Prefix + "GedcomAge.Parse throws IndexOutOfRangeException for an empty payload.")]
+    [Fact]
     public void Empty_age_does_not_throw()
     {
         var database = new GedcomDatabase();
@@ -63,5 +67,18 @@ public class Gedcom7AgeTypeTest
         var exception = Record.Exception(() => GedcomAge.Parse(string.Empty, database));
 
         Assert.Null(exception);
+    }
+
+    /// <summary>
+    /// An empty age gives no duration, so it is read as no age, as an age that can't be read is.
+    /// </summary>
+    [Fact]
+    public void Empty_age_is_read_as_no_age()
+    {
+        var database = new GedcomDatabase();
+
+        var age = GedcomAge.Parse(string.Empty, database);
+
+        Assert.Null(age);
     }
 }

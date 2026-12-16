@@ -60,6 +60,7 @@ public sealed class Gedcom7ReaderTest : IDisposable
     [InlineData("0 @I1@ INDI|1 SLGC|2 FAMC @F1@|0 @F1@ FAM|1 CHIL @I1@", Skip = Gedcom7Gap.Prefix + "The SLGC ordinance is dropped.")]
     [InlineData("0 @F1@ FAM|1 FACT Lived together|2 TYPE Relationship", Skip = Gedcom7Gap.Prefix + "FACT on a family is dropped.")]
     [InlineData("0 @F1@ FAM|1 MARR|2 HUSB|3 AGE 25y")]
+    [InlineData("0 @I1@ INDI|1 DEAT|2 AGE|3 PHRASE Infant")]
     [InlineData("0 @I1@ INDI|1 NOTE American English|2 TRAN British English|3 LANG en-GB", Skip = Gedcom7Gap.Prefix + "TRAN under a note, and the LANG and MIME under it, are dropped.")]
     [InlineData("0 @F1@ FAM|1 SLGS|2 DATE 27 MAR 2022|3 TIME 15:47", Skip = Gedcom7Gap.Prefix + "TIME under the date of an LDS ordinance is dropped.")]
     [InlineData("0 @F1@ FAM|1 SLGS|2 DATE 27 MAR 2022|3 PHRASE Afternoon", Skip = Gedcom7Gap.Prefix + "PHRASE under the date of an LDS ordinance is dropped.")]

@@ -98,6 +98,46 @@ public sealed class Gedcom7RoundTripTest : IDisposable
         Assert.Contains("2 DATE @#DJULIAN@ 1 JAN 1700", lines);
     }
 
+    /// <summary>
+    /// FRENCH_R is the 7.0 keyword for the calendar 5.5.1 escapes as @#DFRENCH R@, with a space where 7.0 has an
+    /// underscore.
+    /// </summary>
+    [Fact]
+    public void French_republican_keyword_is_saved_as_an_escape()
+    {
+        var database = Read("0 @I1@ INDI", "1 BIRT", "2 DATE FRENCH_R 1 VEND 8");
+
+        var lines = Save(database);
+
+        Assert.Contains("2 DATE @#DFRENCH R@ 1 VEND 8", lines);
+    }
+
+    /// <summary>
+    /// Each date of a 7.0 period may name its own calendar; 5.5.1 escapes each date's calendar in the same place.
+    /// </summary>
+    [Fact]
+    public void Calendar_keyword_of_each_date_is_saved_as_an_escape()
+    {
+        var database = Read("0 @I1@ INDI", "1 BIRT", "2 DATE FROM JULIAN 1 JAN 1700 TO GREGORIAN 2 FEB 1750");
+
+        var lines = Save(database);
+
+        Assert.Contains("2 DATE FROM @#DJULIAN@ 1 JAN 1700 TO @#DGREGORIAN@ 2 FEB 1750", lines);
+    }
+
+    /// <summary>
+    /// 5.5.1 has no weeks, so an age in weeks is saved as days, seven to a week.
+    /// </summary>
+    [Fact]
+    public void Age_in_weeks_is_saved_as_days()
+    {
+        var database = Read("0 @I1@ INDI", "1 DEAT", "2 AGE 8w 3d");
+
+        var lines = Save(database);
+
+        Assert.Contains("2 AGE 59d", lines);
+    }
+
     private GedcomDatabase Read(params string[] lines)
     {
         return GedcomRecordReader.CreateReader(files.Write(Gedcom7Files.Gedcom7(lines)), replaceXRefs: false).Database;

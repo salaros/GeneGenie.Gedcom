@@ -32,7 +32,7 @@ public class Gedcom7DateTypeTest
     /// <summary>
     /// FRENCH_R is the 7.0 keyword for the French Republican calendar.
     /// </summary>
-    [Fact(Skip = Gedcom7Gap.Prefix + "The FRENCH_R calendar keyword isn't recognised, so the date is read as Gregorian text.")]
+    [Fact]
     public void French_republican_keyword_names_the_calendar()
     {
         var date = new GedcomDate(new GedcomDatabase());
@@ -94,7 +94,7 @@ public class Gedcom7DateTypeTest
     /// <summary>
     /// ABT means "exact date unknown, but near this date", which is not the same claim as EST.
     /// </summary>
-    [Fact(Skip = Gedcom7Gap.Prefix + "ABT is read as GedcomDatePeriod.Estimate, the same as EST, although GedcomDatePeriod.About exists.")]
+    [Fact]
     public void About_keyword_is_read_as_about()
     {
         var date = new GedcomDate(new GedcomDatabase());
@@ -120,7 +120,7 @@ public class Gedcom7DateTypeTest
     /// <summary>
     /// In 7.0 the calendar belongs to each date, so the two dates of a period or range may name different calendars.
     /// </summary>
-    [Fact(Skip = Gedcom7Gap.Prefix + "A calendar keyword is only read at the start of the payload, so a second date that names its calendar isn't parsed.")]
+    [Fact]
     public void Second_date_of_a_period_may_name_its_own_calendar()
     {
         var date = new GedcomDate(new GedcomDatabase());
@@ -128,5 +128,37 @@ public class Gedcom7DateTypeTest
         date.ParseDateString("FROM JULIAN 1 JAN 1700 TO GREGORIAN 2 FEB 1750");
 
         Assert.Equal(new DateTime(1750, 2, 2), date.DateTime2);
+    }
+
+    /// <summary>
+    /// The first date of a period is read in the calendar it names: 1 JAN 1700 Julian is 11 JAN 1700 Gregorian.
+    /// </summary>
+    [Fact]
+    public void First_date_of_a_period_is_read_in_its_own_calendar()
+    {
+        var date = new GedcomDate(new GedcomDatabase());
+
+        date.ParseDateString("FROM JULIAN 1 JAN 1700 TO GREGORIAN 2 FEB 1750");
+
+        Assert.Equal(new DateTime(1700, 1, 11), date.DateTime1);
+    }
+
+    /// <summary>
+    /// <c>date = [calendar D] ...</c> follows the keyword of a DateApprox, DateRange or DatePeriod, so the calendar
+    /// can come after BEF or FROM. A period whose dates name different calendars reports the calendar of its first date.
+    /// </summary>
+    /// <param name="payload">The DATE payload.</param>
+    /// <param name="expected">The calendar of the first date.</param>
+    [Theory]
+    [InlineData("BEF FRENCH_R 1 VEND 8", GedcomDateType.French)]
+    [InlineData("ABT HEBREW 2 TSH 5760", GedcomDateType.Hebrew)]
+    [InlineData("FROM JULIAN 1 JAN 1700 TO GREGORIAN 2 FEB 1750", GedcomDateType.Julian)]
+    public void Calendar_keyword_after_a_date_keyword_names_the_calendar(string payload, GedcomDateType expected)
+    {
+        var date = new GedcomDate(new GedcomDatabase());
+
+        date.ParseDateString(payload);
+
+        Assert.Equal(expected, date.DateType);
     }
 }

@@ -79,6 +79,21 @@ public sealed class GedcomAgeTest : IDisposable
     }
 
     /// <summary>
+    /// An age of years, months and days keeps all three when saved; the days aren't dropped because months are given.
+    /// </summary>
+    [Fact]
+    public void Age_with_years_months_and_days_is_saved_with_all_three()
+    {
+        var path = files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", "1 NAME Jane /Doe/", "1 DEAT", "2 AGE 35y 11m 21d"));
+        var database = GedcomRecordReader.CreateReader(path).Database;
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(database, output);
+
+        Assert.Contains("2 AGE 35y 11m 21d", File.ReadAllLines(output));
+    }
+
+    /// <summary>
     /// GEDCOM 5.5.1 allows the words CHILD, INFANT and STILLBORN as an age, in any case. Saving the file
     /// writes the word back, rather than replacing it with a number of years the file never gave.
     /// </summary>

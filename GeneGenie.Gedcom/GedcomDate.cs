@@ -11,7 +11,7 @@ namespace GeneGenie.Gedcom;
 /// Defines a date, allowing partial dates, date ranges etc.
 /// </summary>
 
-public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IEquatable<GedcomDate>
+public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IEquatable<GedcomDate>
 {
     // The calendar names GEDCOM 7 writes before a date, and the GEDCOM 5.5.1 escapes they stand for.
     private static readonly (string Name, string Escape)[] Gedcom7Calendars =
@@ -19,7 +19,13 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
         ("GREGORIAN", "DGREGORIAN"),
         ("JULIAN", "DJULIAN"),
         ("HEBREW", "DHEBREW"),
+        ("FRENCH_R", "DFRENCH R"),
     ];
+
+    // A GEDCOM 7 calendar name after a date keyword, as in FROM JULIAN 1 JAN 1700 or BEF FRENCH_R 1 VEND 8.
+    private static readonly Regex Gedcom7CalendarAfterKeyword = new(
+        $@"\b(FROM|TO|BEF|AFT|BET|AND|ABT|CAL|EST|INT)( +)({string.Join('|', Gedcom7Calendars.Select(calendar => calendar.Name))}) ",
+        RegexOptions.IgnoreCase);
 
     // The months and words a GEDCOM 5.5.1 Gregorian date is written with.
     private static readonly HashSet<string> GedcomDateWords = new(StringComparer.OrdinalIgnoreCase)
@@ -33,14 +39,19 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
 
     private string period = null;
 
-    // The date text as it was parsed, without any calendar escape. It is written back unchanged so that
-    // interpreting the date (a year on its own as a range, ABT as an estimate) doesn't change the file.
+    // The date text as it was parsed, without the calendar escape in front of the whole date (a calendar escape
+    // after a keyword, as in BEF @#DJULIAN@ 1700, stays in it). It is written back unchanged so that
+    // interpreting the date (a year on its own as a range, CIRCA as an estimate) doesn't change the file.
     // It is cleared when the date is changed in code.
     private string textAsParsed;
 
     // True when DatePeriod is the parser's interpretation rather than something the date said, such as a
     // year on its own read as a range. Such a period isn't written as FROM when the date is rebuilt.
     private bool periodInferred;
+
+    // True when the text as parsed names the first date's calendar after a keyword, as in BEF @#DJULIAN@ 1700, so
+    // no calendar escape is written in front of it.
+    private bool calendarInText;
     private string time;
     private string date1;
     private int partsParsed1;
@@ -96,8 +107,20 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
         }
     }
 
+    // What is written in front of the date's text: the calendar escape, unless the text as parsed names the
+    // calendar of its first date itself.
+    private string CalendarPrefix
+    {
+        get
+        {
+            return textAsParsed != null && calendarInText ? string.Empty : CalendarEscape;
+        }
+    }
+
     /// <summary>
-    /// Gets or sets the calendar type.
+    /// Gets or sets the calendar type. When the two dates of a period or range name different calendars, as in
+    /// FROM @#DJULIAN@ 1 JAN 1700 TO @#DGREGORIAN@ 2 FEB 1750, this is the calendar of the first date; each
+    /// DateTime is read in its own date's calendar.
     /// </summary>
     public GedcomDateType DateType
     {
@@ -506,7 +529,7 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
     {
         var match = decimal.Zero;
 
-        if (Date1 == date.Date1 && Date2 == date.Date2 && DatePeriod == date.DatePeriod)
+        if (Date1 == date.Date1 && Date2 == date.Date2 && (DatePeriod == date.DatePeriod || AreBothApproximate(DatePeriod, date.DatePeriod)))
         {
             return 100m;
         }
@@ -527,6 +550,7 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
         // we have one should be safe to assume it is Between
         if (DateType == date.DateType &&
             (DatePeriod == date.DatePeriod ||
+            AreBothApproximate(DatePeriod, date.DatePeriod) ||
             (DatePeriod == GedcomDatePeriod.Range && date.DatePeriod == GedcomDatePeriod.Between) ||
             (DatePeriod == GedcomDatePeriod.Between && date.DatePeriod == GedcomDatePeriod.Range)))
         {
@@ -653,7 +677,7 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
         }
         else if (DateTime1 != null && (DatePeriod == GedcomDatePeriod.Exact || periodInferred))
         {
-            ParseDateString($"{CalendarEscape}INT {Period} ({phrase})");
+            ParseDateString($"{CalendarPrefix}INT {Period} ({phrase})");
         }
     }
 
@@ -675,58 +699,13 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
         this.period = null;
         textAsParsed = null;
 
-        string dateType = string.Empty;
-        var dataString = inputDate; // Preserve inputDate for feedback to the user if it is broken.
+        // A calendar in front of the whole date, as the library writes it (@#DJULIAN@ BEF 1700), is the calendar of
+        // each of its dates.
+        var (wholeDateCalendar, dataString) = TakeCalendar(inputDate);
 
-        if (dataString.StartsWith("@#"))
-        {
-            dataString = dataString.Substring(2);
-            int i = dataString.IndexOf("@", 2);
-            if (i != -1)
-            {
-                dateType = dataString.Substring(0, i).ToUpper();
-                dataString = dataString.Substring(i + 1).TrimStart();
-            }
-        }
-        else
-        {
-            // GEDCOM 7 names the calendar without the escape, as in JULIAN 1 JAN 1700 (issue #118). FRENCH_R
-            // isn't listed, as French dates can't be parsed yet, so those are kept as text.
-            foreach (var (name, escape) in Gedcom7Calendars)
-            {
-                if (dataString.StartsWith(name + " ", StringComparison.OrdinalIgnoreCase))
-                {
-                    dateType = escape;
-                    dataString = dataString.Substring(name.Length + 1).TrimStart();
-                    break;
-                }
-            }
-        }
-
-        switch (dateType)
-        {
-            case "DGREGORIAN":
-                DateType = GedcomDateType.Gregorian;
-                break;
-            case "DJULIAN":
-                DateType = GedcomDateType.Julian;
-                break;
-            case "DHEBREW":
-                DateType = GedcomDateType.Hebrew;
-                break;
-            case "DFRENCH R":
-                DateType = GedcomDateType.French;
-                break;
-            case "DROMAN":
-                DateType = GedcomDateType.Roman;
-                break;
-            case "DUNKNOWN":
-                DateType = GedcomDateType.Unknown;
-                break;
-            default:
-                DateType = GedcomDateType.Gregorian;
-                break;
-        }
+        // GEDCOM 7 names the calendar without the escape, as in JULIAN 1 JAN 1700 (issue #118). Where it follows a
+        // keyword, as in FROM JULIAN 1 JAN 1700, it is kept in the text as the GEDCOM 5.5.1 escape.
+        dataString = Gedcom7CalendarsAsEscapes(dataString);
 
         period = dataString;
         var textWithoutCalendar = dataString;
@@ -735,7 +714,20 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
         DatePeriod = periodResult.DatePeriod;
         periodInferred = periodResult.PeriodInferred;
 
-        Calendar calendar = null;
+        // GEDCOM 5.5.1 and 7.0 give each date of a period or range its own calendar, after the keyword, as in
+        // BEF @#DJULIAN@ 1700 or FROM @#DJULIAN@ 1 JAN 1700 TO @#DGREGORIAN@ 2 FEB 1750. A date that names none is
+        // Gregorian. DateType reports the calendar of the first date.
+        string firstCalendar;
+        (firstCalendar, dataString) = TakeCalendar(dataString);
+        string secondCalendar = null;
+
+        if (DatePeriod == GedcomDatePeriod.Between || DatePeriod == GedcomDatePeriod.Range)
+        {
+            (secondCalendar, dataString) = TakeSecondCalendar(dataString);
+        }
+
+        calendarInText = firstCalendar != null;
+        DateType = DateTypeOf(firstCalendar ?? wholeDateCalendar);
 
         dateTime1 = null;
         dateTime2 = null;
@@ -743,29 +735,17 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
         partsParsed1 = 0;
         partsParsed2 = 0;
 
-        switch (DateType)
+        Date1 = dataString;
+        var calendar = CalendarOf(DateType);
+        var calendar2 = CalendarOf(DateTypeOf(secondCalendar ?? wholeDateCalendar));
+
+        if (calendar == null)
         {
-            case GedcomDateType.French:
-            case GedcomDateType.Roman:
-            case GedcomDateType.Unknown:
-                // .NET has no French Republican calendar, and GEDCOM 5.5.1 leaves the Roman and unknown
-                // calendars "for future definition", so the date is kept as text, with no DateTime to
-                // compare it by.
-                Date1 = dataString;
-                textAsParsed = textWithoutCalendar;
-                return;
-            case GedcomDateType.Gregorian:
-                calendar = new GregorianCalendar();
-                Date1 = dataString;
-                break;
-            case GedcomDateType.Hebrew:
-                calendar = new HebrewCalendar();
-                Date1 = dataString;
-                break;
-            case GedcomDateType.Julian:
-                calendar = new JulianCalendar();
-                Date1 = dataString;
-                break;
+            // .NET has no French Republican calendar, and GEDCOM 5.5.1 leaves the Roman and unknown
+            // calendars "for future definition", so the date is kept as text, with no DateTime to
+            // compare it by.
+            textAsParsed = textWithoutCalendar;
+            return;
         }
 
         string[] dateSplit = SplitDateString(dataString);
@@ -812,7 +792,7 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
                 partsParsed2 = 1;
                 dateTime1 = GetDateInfo(dateSplit, 0, 1, calendar, inputDate);
 
-                dateTime2 = GetDateInfo(dateSplit, 2, 1, calendar, inputDate);
+                dateTime2 = GetDateInfo(dateSplit, 2, 1, calendar2, inputDate);
             }
         }
         else if (dateSplit.Length > 4)
@@ -828,7 +808,7 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
                     partsParsed1 = 1;
                     partsParsed2 = 3;
                     dateTime1 = GetDateInfo(dateSplit, 0, 1, calendar, inputDate);
-                    dateTime2 = GetDateInfo(dateSplit, 2, 3, calendar, inputDate);
+                    dateTime2 = GetDateInfo(dateSplit, 2, 3, calendar2, inputDate);
                 }
                 else if (string.Compare(dateSplit[2], "AND", true) == 0 ||
                          string.Compare(dateSplit[2], "TO", true) == 0)
@@ -836,7 +816,7 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
                     partsParsed1 = 2;
                     partsParsed2 = 3;
                     dateTime1 = GetDateInfo(dateSplit, 0, 2, calendar, inputDate);
-                    dateTime2 = GetDateInfo(dateSplit, 3, 3, calendar, inputDate);
+                    dateTime2 = GetDateInfo(dateSplit, 3, 3, calendar2, inputDate);
                 }
                 else
                 {
@@ -844,7 +824,7 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
                     partsParsed1 = 3;
                     partsParsed2 = 3;
                     dateTime1 = GetDateInfo(dateSplit, 0, 3, calendar, inputDate);
-                    dateTime2 = GetDateInfo(dateSplit, 4, 3, calendar, inputDate);
+                    dateTime2 = GetDateInfo(dateSplit, 4, 3, calendar2, inputDate);
                 }
             }
             else
@@ -893,12 +873,13 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
         tw.Write(Level.ToString());
         tw.Write(" DATE ");
 
-        // only output type if it isn't the default (Gregorian)
-        tw.Write(CalendarEscape);
+        // only output type if it isn't the default (Gregorian), and the text doesn't name it after a keyword
+        tw.Write(CalendarPrefix);
 
         if (!string.IsNullOrWhiteSpace(Period))
         {
-            var period = Period.Replace("@", "@@");
+            // An at sign is doubled, except in a calendar escape such as the @#DJULIAN@ of BEF @#DJULIAN@ 1700.
+            var period = CalendarEscapeOrAtSign().Replace(Period, match => match.Length > 1 ? match.Value : "@@");
             tw.Write(period);
         }
 
@@ -912,6 +893,105 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
 
         OutputStandard(tw);
     }
+
+    // Whether both periods say only that a date isn't exact. ABT was read as an estimate until it was read as
+    // about, as GEDCOM 5.5.1 and 7.0 define it, so for matching an about date is still the same as an estimate.
+    private static bool AreBothApproximate(GedcomDatePeriod a, GedcomDatePeriod b)
+    {
+        return (a is GedcomDatePeriod.About or GedcomDatePeriod.Estimate) && (b is GedcomDatePeriod.About or GedcomDatePeriod.Estimate);
+    }
+
+    // Takes the calendar named at the start of a date off the text: a GEDCOM 5.5.1 escape such as @#DJULIAN@, or a
+    // GEDCOM 7 name such as JULIAN. Returns the escape's name, such as DJULIAN, or null if the date names none.
+    private static (string Calendar, string Text) TakeCalendar(string text)
+    {
+        if (text.StartsWith("@#", StringComparison.Ordinal))
+        {
+            var end = text.IndexOf('@', 2);
+
+            if (end != -1)
+            {
+                return (text[2..end].ToUpperInvariant(), text[(end + 1)..].TrimStart());
+            }
+        }
+
+        foreach (var (name, escape) in Gedcom7Calendars)
+        {
+            if (text.StartsWith(name + " ", StringComparison.OrdinalIgnoreCase))
+            {
+                return (escape, text[(name.Length + 1)..].TrimStart());
+            }
+        }
+
+        return (null, text);
+    }
+
+    // Takes the calendar escape of the second date of a period or range off the text, as the @#DGREGORIAN@ of
+    // 1700 TO @#DGREGORIAN@ 1750. Returns the escape's name, such as DGREGORIAN, or null if the date names none.
+    private static (string Calendar, string Text) TakeSecondCalendar(string text)
+    {
+        var match = SecondDateCalendar().Match(text);
+
+        if (!match.Success)
+        {
+            return (null, text);
+        }
+
+        var rest = text[..match.Index] + match.Groups[1].Value + " " + text[(match.Index + match.Length)..];
+        return (match.Groups[2].Value.ToUpperInvariant(), rest);
+    }
+
+    // Writes each GEDCOM 7 calendar name that follows a date keyword as the GEDCOM 5.5.1 escape, as
+    // FROM JULIAN 1700 becomes FROM @#DJULIAN@ 1700. The phrase of an interpreted date is left as it is.
+    private static string Gedcom7CalendarsAsEscapes(string text)
+    {
+        var phraseStart = text.IndexOf('(');
+        var date = phraseStart < 0 ? text : text[..phraseStart];
+        var phrase = phraseStart < 0 ? string.Empty : text[phraseStart..];
+
+        date = Gedcom7CalendarAfterKeyword.Replace(date, match =>
+        {
+            var name = match.Groups[3].Value;
+            var escape = Gedcom7Calendars.First(calendar => calendar.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Escape;
+            return $"{match.Groups[1].Value}{match.Groups[2].Value}@#{escape}@ ";
+        });
+
+        return date + phrase;
+    }
+
+    // The calendar a GEDCOM 5.5.1 escape name, such as DJULIAN, names. A date that names none is Gregorian.
+    private static GedcomDateType DateTypeOf(string calendar)
+    {
+        return calendar switch
+        {
+            "DJULIAN" => GedcomDateType.Julian,
+            "DHEBREW" => GedcomDateType.Hebrew,
+            "DFRENCH R" => GedcomDateType.French,
+            "DROMAN" => GedcomDateType.Roman,
+            "DUNKNOWN" => GedcomDateType.Unknown,
+            _ => GedcomDateType.Gregorian,
+        };
+    }
+
+    // The .NET calendar a date is read with, or null for a calendar .NET doesn't have.
+    private static Calendar CalendarOf(GedcomDateType dateType)
+    {
+        return dateType switch
+        {
+            GedcomDateType.Gregorian => new GregorianCalendar(),
+            GedcomDateType.Hebrew => new HebrewCalendar(),
+            GedcomDateType.Julian => new JulianCalendar(),
+            _ => null,
+        };
+    }
+
+    // The calendar escape after AND or TO that starts the second date of a period or range.
+    [GeneratedRegex(@"\b(AND|TO) +@#(D[^@]*)@ *", RegexOptions.IgnoreCase)]
+    private static partial Regex SecondDateCalendar();
+
+    // A calendar escape such as @#DJULIAN@, or an at sign on its own.
+    [GeneratedRegex("@#D[^@]*@|@")]
+    private static partial Regex CalendarEscapeOrAtSign();
 
     /// <summary>
     /// Compare two possibly null dates.
@@ -1029,11 +1109,17 @@ public class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IE
     /// <param name="dateSplit">The parts of a valid date.</param>
     /// <param name="start">The first element in the array that contains a valid date part.</param>
     /// <param name="num">The number of elements in the array that contain valid date parts.</param>
-    /// <param name="calendar">The calendar for the given date.</param>
+    /// <param name="calendar">The calendar for the given date, or null for a calendar .NET doesn't have.</param>
     /// <param name="inputDate">The original date string, used for feedback to the user if the date cannot be parsed.</param>
     /// <returns>Return a DateTime if the passed-in values could be parsed into a valid DateTime; otherwise null.</returns>
     private DateTime? GetDateInfo(string[] dateSplit, int start, int num, Calendar calendar, string inputDate)
     {
+        if (calendar == null)
+        {
+            // The second date of a period is in a calendar .NET doesn't have, such as the French Republican.
+            return null;
+        }
+
         string year = string.Empty;
         string month = string.Empty;
         string day = string.Empty;

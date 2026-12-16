@@ -15,6 +15,9 @@ namespace GeneGenie.Gedcom;
 
 public class GedcomAge
 {
+    // GEDCOM 7 ages can give weeks, which are kept as days, as GedcomAge has no weeks and GEDCOM 5.5.1 can't write them.
+    private const int DaysPerWeek = 7;
+
     private int equality = 0; // -1 if <, 0 if =, 1 if >
 
     private int years = -1;
@@ -167,6 +170,12 @@ public class GedcomAge
     {
         GedcomAge age = null;
 
+        if (string.IsNullOrEmpty(str))
+        {
+            // GEDCOM 7 allows an empty age, given only by a PHRASE under it. It gives no duration to read.
+            return age;
+        }
+
         if (string.Compare(str, "INFANT", true) == 0)
         {
             age = new GedcomAge();
@@ -213,6 +222,7 @@ public class GedcomAge
             int year = -1;
             int month = -1;
             int day = -1;
+            int week = -1;
             while (isAge && (off < str.Length))
             {
                 char c = str[off];
@@ -263,6 +273,19 @@ public class GedcomAge
                             val = -1;
                         }
                     }
+                    else if (c == 'W' || c == 'w')
+                    {
+                        // GEDCOM 7 only.
+                        if (week != -1)
+                        {
+                            isAge = false;
+                        }
+                        else
+                        {
+                            week = val;
+                            val = -1;
+                        }
+                    }
                     else if (c == 'D' || c == 'd')
                     {
                         if (day != -1)
@@ -284,7 +307,12 @@ public class GedcomAge
                 off++;
             }
 
-            isAge &= year != -1 || month != -1 || day != -1;
+            isAge &= year != -1 || month != -1 || week != -1 || day != -1;
+
+            if (week != -1)
+            {
+                day = (week * DaysPerWeek) + Math.Max(day, 0);
+            }
 
             if (isAge)
             {
@@ -344,7 +372,8 @@ public class GedcomAge
                 tw.Write(Months.ToString());
                 tw.Write("m ");
             }
-            else if (Days != -1)
+
+            if (Days != -1)
             {
                 tw.Write(Days.ToString());
                 tw.Write("d");

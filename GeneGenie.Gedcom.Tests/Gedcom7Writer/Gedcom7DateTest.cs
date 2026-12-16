@@ -28,6 +28,7 @@ public sealed class Gedcom7DateTest : IDisposable
     [InlineData("@#DHEBREW@ 1 TSH 5500", "HEBREW 1 TSH 5500")]
     [InlineData("@#DFRENCH R@ 1 VEND 10", "FRENCH_R 1 VEND 10")]
     [InlineData("BEF @#DJULIAN@ 1700", "BEF JULIAN 1700")]
+    [InlineData("FROM @#DJULIAN@ 1 JAN 1700 TO @#DGREGORIAN@ 2 FEB 1750", "FROM JULIAN 1 JAN 1700 TO GREGORIAN 2 FEB 1750")]
     [InlineData("@#DROMAN@ 71", "_ROMAN 71")]
     [InlineData("@#DUNKNOWN@ 71", "_UNKNOWN 71")]
     public void Calendar_escape_is_written_as_a_keyword(string date, string expected)
@@ -46,6 +47,17 @@ public sealed class Gedcom7DateTest : IDisposable
         var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 BIRT", "2 DATE BET 1900 AND 1880");
 
         Assert.Contains("2 DATE BET 1880 AND 1900", lines);
+    }
+
+    /// <summary>
+    /// ABT is a GEDCOM 7.0 keyword as it is in 5.5.1 (DateApprox), so an about date is written with ABT.
+    /// </summary>
+    [Fact]
+    public void About_date_is_written_with_abt()
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 BIRT", "2 DATE ABT 1900");
+
+        Assert.Contains("2 DATE ABT 1900", lines);
     }
 
     /// <summary>

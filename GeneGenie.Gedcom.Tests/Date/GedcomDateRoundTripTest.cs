@@ -36,6 +36,9 @@ public sealed class GedcomDateRoundTripTest : IDisposable
     [InlineData("BET 1900 AND 1910")]
     [InlineData("FROM 1900 TO 1910")]
     [InlineData("FROM 1900")]
+    [InlineData("BEF @#DFRENCH R@ 1 VEND 8")]
+    [InlineData("FROM @#DJULIAN@ 1 JAN 1700 TO @#DGREGORIAN@ 2 FEB 1750")]
+    [InlineData("@#DJULIAN@ FROM 1 JAN 1700 TO @#DGREGORIAN@ 2 FEB 1750")]
     public void Date_is_saved_as_it_was_read(string date)
     {
         var database = Read(date);
@@ -155,6 +158,22 @@ public sealed class GedcomDateRoundTripTest : IDisposable
         GedcomRecordWriter.OutputGedcom(database, output);
 
         Assert.Contains("2 DATE FROM 1999", File.ReadAllLines(output));
+    }
+
+    /// <summary>
+    /// An ABT date is read as about, not as an estimate, so it keeps ABT when its date is changed in code rather
+    /// than becoming EST, which GEDCOM 5.5.1 and 7.0 use for a date estimated by an algorithm.
+    /// </summary>
+    [Fact]
+    public void About_date_changed_in_code_keeps_abt()
+    {
+        var database = Read("ABT 2021");
+        Birth(database).Date1 = "1999";
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(database, output);
+
+        Assert.Contains("2 DATE ABT 1999", File.ReadAllLines(output));
     }
 
     private static GedcomDate Birth(GedcomDatabase database)
