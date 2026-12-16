@@ -29,10 +29,7 @@ public sealed class Gedcom7OfficialFileTest(ITestOutputHelper output) : IDisposa
 
     // Why each official file that doesn't come back unchanged yet is skipped. A file in the folder that isn't here is
     // expected to come back unchanged.
-    private static readonly Dictionary<string, string> SkipReasons = new(StringComparer.Ordinal)
-    {
-        ["age.ged"] = "Ages in weeks come back in days (3w as 21d, 0w as 0d); see TODO.md",
-    };
+    private static readonly Dictionary<string, string> SkipReasons = new(StringComparer.Ordinal);
 
     // UTF-8 that throws on bytes that aren't UTF-8, and leaves a byte-order mark in the text, for Gedcom7Tree to read.
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);

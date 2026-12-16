@@ -15,7 +15,6 @@ namespace GeneGenie.Gedcom;
 
 public class GedcomAge
 {
-    // GEDCOM 7 ages can give weeks, which are kept as days, as GedcomAge has no weeks and GEDCOM 5.5.1 can't write them.
     private const int DaysPerWeek = 7;
 
     private int equality = 0; // -1 if <, 0 if =, 1 if >
@@ -23,6 +22,11 @@ public class GedcomAge
     private int years = -1;
     private int months = -1;
     private int days = -1;
+
+    // The weeks a GEDCOM 7.0 age gives, which the GEDCOM 7.0 writer writes back as weeks. GEDCOM 5.5.1 has no weeks, so
+    // Days counts them as days, seven to a week, and the GEDCOM 5.5.1 writer writes them in the days; days then holds
+    // only the days the age gives besides its weeks. -1 when the age gives no weeks.
+    private int weeks = -1;
 
     // The GEDCOM 5.5.1 age word (CHILD, INFANT or STILLBORN) the age was read from, written back in place
     // of the numbers it stands for. Null when the age wasn't read from a word, or has changed since.
@@ -73,7 +77,7 @@ public class GedcomAge
     {
         get
         {
-            return equality == 0 && years == 0 && months == 0 && days == 0;
+            return equality == 0 && years == 0 && months == 0 && Days == 0;
         }
     }
 
@@ -142,20 +146,23 @@ public class GedcomAge
     }
 
     /// <summary>
-    /// Gets or sets the day portion of the individual's age.
+    /// Gets or sets the day portion of the individual's age. The weeks a GEDCOM 7.0 age gives are counted here as days,
+    /// seven to a week, so <c>1w 30d</c> gives 37. Setting a different number of days drops the weeks, and the age is
+    /// then written in days.
     /// </summary>
     public int Days
     {
         get
         {
-            return days;
+            return weeks == -1 ? days : (weeks * DaysPerWeek) + Math.Max(days, 0);
         }
 
         set
         {
-            if (value != days)
+            if (value != Days)
             {
                 days = value;
+                weeks = -1;
                 word = null;
                 Changed();
             }
@@ -313,11 +320,6 @@ public class GedcomAge
 
             isAge &= year != -1 || month != -1 || week != -1 || day != -1;
 
-            if (week != -1)
-            {
-                day = (week * DaysPerWeek) + Math.Max(day, 0);
-            }
-
             if (isAge)
             {
                 age = new GedcomAge();
@@ -326,6 +328,7 @@ public class GedcomAge
                 age.Years = year;
                 age.Months = month;
                 age.Days = day;
+                age.weeks = week;
             }
         }
 
@@ -374,7 +377,20 @@ public class GedcomAge
                 tw.Write("m ");
             }
 
-            if (Days != -1)
+            // GEDCOM 5.5.1 has no weeks, so only the GEDCOM 7.0 writer writes them; the GEDCOM 5.5.1 writer writes them
+            // in the days.
+            if (weeks != -1 && tw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true })
+            {
+                tw.Write(weeks.ToString());
+                tw.Write("w ");
+
+                if (days != -1)
+                {
+                    tw.Write(days.ToString());
+                    tw.Write("d");
+                }
+            }
+            else if (Days != -1)
             {
                 tw.Write(Days.ToString());
                 tw.Write("d");

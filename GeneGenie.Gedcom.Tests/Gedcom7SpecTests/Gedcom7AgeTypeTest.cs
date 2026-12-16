@@ -38,8 +38,8 @@ public class Gedcom7AgeTypeTest
     }
 
     /// <summary>
-    /// 7.0 added weeks: <c>weeks = Integer %x77</c>. GedcomAge has no weeks, so they are kept as days, seven to a
-    /// week, which 5.5.1 (which has no weeks) can also write. -1 means the age gives no years or no months.
+    /// 7.0 added weeks: <c>weeks = Integer %x77</c>. Days counts them as days, seven to a week, as 5.5.1 (which has no
+    /// weeks) writes them; the 7.0 writer still writes them as weeks. -1 means the age gives no years or no months.
     /// </summary>
     /// <param name="payload">The AGE payload.</param>
     /// <param name="years">The years the age gives.</param>
