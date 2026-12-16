@@ -118,6 +118,18 @@ public sealed class Gedcom7RequiredStructureTest : IDisposable
     }
 
     /// <summary>
+    /// An ordinance date that names the Gregorian calendar is still a day, month and year in that calendar, so the
+    /// status gets it as an exact date (grammar.abnf, DateExact), which names no calendar.
+    /// </summary>
+    [Fact]
+    public void Ordinance_date_that_names_the_gregorian_calendar_is_given_to_the_status_without_it()
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @F1@ FAM", "1 SLGS", "2 DATE @#DGREGORIAN@ 1 JAN 1900", "2 STAT COMPLETED");
+
+        Assert.Equal(["2 STAT COMPLETED", "3 DATE 1 JAN 1900"], Gedcom7Output.Structure(lines, "2 STAT COMPLETED"));
+    }
+
+    /// <summary>
     /// A status with its own date keeps it.
     /// </summary>
     [Fact]

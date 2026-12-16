@@ -39,6 +39,7 @@ public sealed class GedcomDateRoundTripTest : IDisposable
     [InlineData("BEF @#DFRENCH R@ 1 VEND 8")]
     [InlineData("FROM @#DJULIAN@ 1 JAN 1700 TO @#DGREGORIAN@ 2 FEB 1750")]
     [InlineData("@#DJULIAN@ FROM 1 JAN 1700 TO @#DGREGORIAN@ 2 FEB 1750")]
+    [InlineData("@#DGREGORIAN@ 31 DEC 1997")]
     public void Date_is_saved_as_it_was_read(string date)
     {
         var database = Read(date);

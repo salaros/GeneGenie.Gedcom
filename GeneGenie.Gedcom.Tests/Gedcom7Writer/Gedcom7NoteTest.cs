@@ -33,6 +33,12 @@ public sealed class Gedcom7NoteTest : IDisposable
         "1 SOUR @2@",
     ];
 
+    // A line longer than the 248 characters the 5.5.1 writer puts on one line before it adds a CONC.
+    private static readonly string LongLine = string.Concat(Enumerable.Repeat("abcdefghij ", 40)) + "END";
+
+    // Where the long line is split into CONT and CONC in a 5.5.1 file: inside a word, as 5.5.1 asks.
+    private const int ConcSplit = 200;
+
     private readonly TempGedcomFiles files = new();
 
     /// <inheritdoc/>
@@ -72,6 +78,42 @@ public sealed class Gedcom7NoteTest : IDisposable
         var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 NOTE First line", "2 CONT Second line");
 
         Assert.Equal(["1 NOTE First line", "2 CONT Second line"], Gedcom7Output.Structure(lines, "1 NOTE First line"));
+    }
+
+    /// <summary>
+    /// A 7.0 note's continuation line longer than a 5.5.1 line is written back whole as one CONT line, not joined to
+    /// the note's first line (gedcom-1-hierarchical-container-format.md: 7.0 has no line length limit and no CONC).
+    /// </summary>
+    [Fact]
+    public void Gedcom7_note_keeps_a_long_continuation_line()
+    {
+        var lines = Gedcom7Output.FromGedcom7(files, [], "0 @I1@ INDI", "1 NOTE First line", $"2 CONT {LongLine}");
+
+        Assert.Equal(["1 NOTE First line", $"2 CONT {LongLine}"], Gedcom7Output.Structure(lines, "1 NOTE First line"));
+    }
+
+    /// <summary>
+    /// A 7.0 shared note's continuation line longer than a 5.5.1 line is written back whole as one CONT line.
+    /// </summary>
+    [Fact]
+    public void Gedcom7_shared_note_keeps_a_long_continuation_line()
+    {
+        var lines = Gedcom7Output.FromGedcom7(files, [], "0 @N1@ SNOTE First line", $"1 CONT {LongLine}");
+
+        Assert.Equal(["0 @N1@ SNOTE First line", $"1 CONT {LongLine}"], Gedcom7Output.Structure(lines, "0 @N1@ SNOTE First line"));
+    }
+
+    /// <summary>
+    /// A 5.5.1 note's continuation line split with CONC, too long for the 5.5.1 writer to put back on one line, is
+    /// written to 7.0 whole as one CONT line, not joined to the note's first line (5.5.1 NOTE_STRUCTURE: CONC
+    /// continues the line before it).
+    /// </summary>
+    [Fact]
+    public void Gedcom551_note_keeps_a_long_continuation_line_split_with_conc()
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 NOTE First line", $"2 CONT {LongLine[..ConcSplit]}", $"2 CONC {LongLine[ConcSplit..]}");
+
+        Assert.Equal(["1 NOTE First line", $"2 CONT {LongLine}"], Gedcom7Output.Structure(lines, "1 NOTE First line"));
     }
 
     /// <summary>

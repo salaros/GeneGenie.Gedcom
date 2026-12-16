@@ -28,7 +28,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
 
     private GedcomRecordList<GedcomAssociation> associations;
 
-    private GedcomSpouseSealingRecord spouseSealing;
+    private GedcomRecordList<GedcomSpouseSealingRecord> spouseSealings;
 
     private MarriageStartStatus startStatus;
 
@@ -326,22 +326,51 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
     }
 
     /// <summary>
-    /// Gets or sets the spousal sealing record for this family or null if one does not exist.
+    /// Gets or sets the family's last LDS spouse sealing, or null if it has none.
     /// </summary>
+    /// <remarks>
+    /// A family can have more than one sealing; <see cref="SpouseSealings"/> holds them all, in order. This property
+    /// is the last of them, as it was when only the last sealing read was kept. Setting it replaces them all with the
+    /// one given, or removes them all when it is null.
+    /// </remarks>
     public GedcomSpouseSealingRecord SpouseSealing
     {
         get
         {
-            return spouseSealing;
+            return spouseSealings?.LastOrDefault();
         }
 
         set
         {
-            if (value != spouseSealing)
+            if (value == SpouseSealing && (spouseSealings?.Count ?? 0) <= 1)
             {
-                spouseSealing = value;
-                Changed();
+                return;
             }
+
+            SpouseSealings.Clear();
+
+            if (value != null)
+            {
+                SpouseSealings.Add(value);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the family's LDS spouse sealings, in the order they were read or added. GEDCOM 5.5.1 and 7.0 both allow a
+    /// family more than one, such as a sealing that was cancelled and done again, and both writers write each one.
+    /// </summary>
+    public GedcomRecordList<GedcomSpouseSealingRecord> SpouseSealings
+    {
+        get
+        {
+            if (spouseSealings == null)
+            {
+                spouseSealings = new GedcomRecordList<GedcomSpouseSealingRecord>();
+                spouseSealings.CollectionChanged += ListChanged;
+            }
+
+            return spouseSealings;
         }
     }
 
@@ -1117,7 +1146,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" RESN ");
-            sw.Write(RestrictionNotice.ToString().ToLower());
+            sw.Write(RestrictionNoticeList(sw) ?? RestrictionNotice.ToString().ToLower());
         }
 
         // 5.5.1 has no FACT or ASSO on a family, so only the 7.0 writer gets them.
@@ -1154,8 +1183,9 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
         }
 
         string levelPlusTwo = (Level + 2).ToString();
-        foreach (string childID in children)
+        foreach (var (position, childID) in children.Index())
         {
+            OutputVoidPointersAt(sw, "CHIL", position, Level + 1);
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" CHIL ");
@@ -1206,6 +1236,8 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             }
         }
 
+        OutputVoidPointersAfter(sw, "CHIL", children.Count, Level + 1);
+
         if (numberOfChildren != 0)
         {
             sw.Write(Environment.NewLine);
@@ -1217,21 +1249,28 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
 
         if (associations != null && isForGedcom7Writer)
         {
-            foreach (GedcomAssociation association in associations)
+            foreach (var (position, association) in associations.Index())
             {
+                OutputVoidPointersAt(sw, "ASSO", position, Level + 1);
                 association.Output(sw);
             }
         }
 
-        if (spouseSealing != null)
+        OutputVoidPointersAfter(sw, "ASSO", associations?.Count ?? 0, Level + 1);
+
+        if (spouseSealings != null)
         {
-            spouseSealing.Output(sw);
+            foreach (var sealing in spouseSealings)
+            {
+                sealing.Output(sw);
+            }
         }
 
         if (submitterRecords != null)
         {
-            foreach (string submitter in SubmitterRecords)
+            foreach (var (position, submitter) in SubmitterRecords.Index())
             {
+                OutputVoidPointersAt(sw, "SUBM", position, Level + 1);
                 sw.Write(Environment.NewLine);
                 sw.Write(levelPlusOne);
                 sw.Write(" SUBM ");
@@ -1240,6 +1279,8 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
                 sw.Write("@");
             }
         }
+
+        OutputVoidPointersAfter(sw, "SUBM", submitterRecords?.Count ?? 0, Level + 1);
 
         if (StartStatus != MarriageStartStatus.Unknown)
         {

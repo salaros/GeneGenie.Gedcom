@@ -16,6 +16,11 @@ namespace GeneGenie.Gedcom;
 public class GedcomSourceRecord : GedcomRecord, IComparable, IComparable<GedcomSourceRecord>, IEquatable<GedcomSourceRecord>
 {
     /// <summary>
+    /// How far below the record the lines under its DATA.EVEN are: SOURCE_RECORD's level 3.
+    /// </summary>
+    internal const int DataEventLineDepth = 3;
+
+    /// <summary>
     /// The events recorded.
     /// </summary>
     private ObservableCollection<GedcomRecordedEvent> eventsRecorded;
@@ -598,18 +603,7 @@ public class GedcomSourceRecord : GedcomRecord, IComparable, IComparable<GedcomS
                     tw.Write(Environment.NewLine);
                     tw.Write(levelPlusTwo);
                     tw.Write(" EVEN ");
-                    bool first = true;
-
-                    foreach (GedcomEventType eventType in recordedEvent.Types)
-                    {
-                        if (!first)
-                        {
-                            tw.Write(",");
-                        }
-
-                        tw.Write(GedcomEvent.TypeToTag(eventType));
-                        first = false;
-                    }
+                    tw.Write(recordedEvent.TypesText());
 
                     if (recordedEvent.Date != null)
                     {
@@ -619,6 +613,11 @@ public class GedcomSourceRecord : GedcomRecord, IComparable, IComparable<GedcomS
                     if (recordedEvent.Place != null)
                     {
                         recordedEvent.Place.Output(tw);
+                    }
+
+                    foreach (var customTag in recordedEvent.CustomTags)
+                    {
+                        customTag.Output(tw, Level + DataEventLineDepth);
                     }
                 }
             }
@@ -687,15 +686,19 @@ public class GedcomSourceRecord : GedcomRecord, IComparable, IComparable<GedcomS
             tw.Write(levelPlusOne);
             tw.Write(" TEXT ");
             Util.SplitLineText(tw, Text, Level + 1, 248);
+            OutputGedcom7LinesUnder(tw, "TEXT", Text, Level + 2);
         }
 
         if (RepositoryCitations != null)
         {
-            foreach (GedcomRepositoryCitation citation in RepositoryCitations)
+            foreach (var (position, citation) in RepositoryCitations.Index())
             {
+                OutputVoidPointersAt(tw, "REPO", position, Level + 1);
                 citation.Output(tw);
             }
         }
+
+        OutputVoidPointersAfter(tw, "REPO", RepositoryCitations.Count, Level + 1);
     }
 
     /// <summary>

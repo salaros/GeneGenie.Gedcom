@@ -38,6 +38,12 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
     public StringBuilder ParsedText { get; set; }
 
     /// <summary>
+    /// Gets the second and later TEXT lines read under the citation's DATA, with the lines under them, as GEDCOM
+    /// 5.5.1 and 7.0 both allow any number (TEXT_FROM_SOURCE {0:M}) and <see cref="Text"/> holds the first.
+    /// </summary>
+    internal List<GedcomCustomTag> FurtherTexts { get; } = [];
+
+    /// <summary>
     /// Gets the type of the record.
     /// </summary>
     /// <value>
@@ -360,6 +366,7 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
             sw.Write(" EVEN ");
             string line = EventType.Replace("@", "@@");
             sw.Write(line);
+            OutputGedcom7LinesUnder(sw, "EVEN", EventType, Level + 2);
 
             if (!string.IsNullOrEmpty(Role))
             {
@@ -373,10 +380,11 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
                 sw.Write(" ROLE ");
                 line = Role.Replace("@", "@@");
                 sw.Write(line);
+                OutputGedcom7LinesUnder(sw, "ROLE", Role, Level + 3);
             }
         }
 
-        if (Date != null || !string.IsNullOrEmpty(Text) || WebAddresses.Count > 0)
+        if (Date != null || !string.IsNullOrEmpty(Text) || FurtherTexts.Count > 0 || WebAddresses.Count > 0)
         {
             if (levelPlusOne == null)
             {
@@ -404,6 +412,12 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
                 sw.Write(" TEXT ");
 
                 Util.SplitLineText(sw, Text, Level + 2, 248);
+                OutputGedcom7LinesUnder(sw, "TEXT", Text, Level + 3);
+            }
+
+            foreach (var furtherText in FurtherTexts)
+            {
+                furtherText.Output(sw, Level + 2);
             }
 
             foreach (var webAddress in WebAddresses)

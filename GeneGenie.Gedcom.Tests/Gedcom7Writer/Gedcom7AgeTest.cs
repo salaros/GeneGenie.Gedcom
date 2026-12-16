@@ -51,4 +51,16 @@ public sealed class Gedcom7AgeTest : IDisposable
 
         Assert.Contains("2 AGE < 1y", lines);
     }
+
+    /// <summary>
+    /// An age whose every number is 0, as in the official age.ged, is a 7.0 age (grammar.abnf, age), and isn't the
+    /// 5.5.1 word STILLBORN, which 7.0 doesn't have, so it is written as read.
+    /// </summary>
+    [Fact]
+    public void Age_with_every_number_zero_is_written_as_read()
+    {
+        var lines = Gedcom7Output.FromGedcom7(files, [], "0 @I1@ INDI", "1 CHR", "2 AGE 0y 0m 0d");
+
+        Assert.Contains("2 AGE 0y 0m 0d", lines);
+    }
 }

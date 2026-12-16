@@ -199,6 +199,13 @@ public class GedcomDatabase : IEnumerator
     public bool UpdateChangeDates { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets a value indicating whether the database was read from a file whose header says GEDCOM 7.0, so
+    /// what it holds already follows 7.0, such as a BET date whose later date comes first, which the 7.0 writer
+    /// keeps rather than putting the earlier date first as it does for a 5.5.1 file.
+    /// </summary>
+    internal bool IsReadFromGedcom7 { get; set; }
+
+    /// <summary>
     /// Gets or sets the GedcomRecord associated with the given XRef.
     /// </summary>
     /// <param name="key">TODO: Doc.</param>

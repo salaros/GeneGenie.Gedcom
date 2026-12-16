@@ -746,6 +746,10 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
     /// Get the GEDCOM 5.5 lines for the data in this object.
     /// Lines start at the given level.
     /// </summary>
+    /// <remarks>
+    /// The GEDCOM 5.5.1 writer cuts each value to the length 5.5.1 allows it. The GEDCOM 7.0 writer writes each value
+    /// whole, because 7.0 gives them no length and has no line length limit.
+    /// </remarks>
     /// <param name="sw">
     /// A <see cref="TextWriter"/>.
     /// </param>
@@ -754,15 +758,24 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
     /// </param>
     public void Output(TextWriter sw, int level)
     {
-        sw.Write(Environment.NewLine);
-        sw.Write(level.ToString());
-        sw.Write(" ADDR");
+        var isForGedcom7Writer = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+
+        // 5.5.1's ADDRESS_STRUCTURE always has ADDR. In 7.0, PHON, EMAIL, FAX and WWW are ADDR's siblings, so an
+        // address that is only those has no ADDR.
+        string[] addressParts = [AddressLine, AddressLine1, AddressLine2, AddressLine3, City, State, PostCode, Country];
+
+        if (!isForGedcom7Writer || addressParts.Any(part => !string.IsNullOrEmpty(part)))
+        {
+            sw.Write(Environment.NewLine);
+            sw.Write(level.ToString());
+            sw.Write(" ADDR");
+        }
 
         if (!string.IsNullOrEmpty(AddressLine))
         {
             sw.Write(" ");
 
-            Util.SplitLineText(sw, AddressLine, level, 60, 3, true);
+            Util.SplitLineText(sw, AddressLine, level, isForGedcom7Writer ? int.MaxValue : 60, 3, true);
         }
 
         string levelStr = null;
@@ -780,7 +793,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" ADR1 ");
-            if (line.Length <= 60)
+            if (isForGedcom7Writer || line.Length <= 60)
             {
                 sw.Write(AddressLine1);
             }
@@ -803,7 +816,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" ADR2 ");
-            if (line.Length <= 60)
+            if (isForGedcom7Writer || line.Length <= 60)
             {
                 sw.Write(line);
             }
@@ -826,7 +839,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" ADR3 ");
-            if (line.Length <= 60)
+            if (isForGedcom7Writer || line.Length <= 60)
             {
                 sw.Write(line);
             }
@@ -849,7 +862,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" CITY ");
-            if (line.Length <= 60)
+            if (isForGedcom7Writer || line.Length <= 60)
             {
                 sw.Write(line);
             }
@@ -872,7 +885,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" STAE ");
-            if (line.Length <= 60)
+            if (isForGedcom7Writer || line.Length <= 60)
             {
                 sw.Write(line);
             }
@@ -895,7 +908,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" POST ");
-            if (line.Length <= 10)
+            if (isForGedcom7Writer || line.Length <= 10)
             {
                 sw.Write(line);
             }
@@ -918,7 +931,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" CTRY ");
-            if (line.Length <= 60)
+            if (isForGedcom7Writer || line.Length <= 60)
             {
                 sw.Write(line);
             }
@@ -941,7 +954,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelStr);
             sw.Write(" PHON ");
-            if (line.Length <= 25)
+            if (isForGedcom7Writer || line.Length <= 25)
             {
                 sw.Write(line);
             }
@@ -964,7 +977,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelStr);
             sw.Write(" PHON ");
-            if (line.Length <= 25)
+            if (isForGedcom7Writer || line.Length <= 25)
             {
                 sw.Write(line);
             }
@@ -987,7 +1000,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelStr);
             sw.Write(" PHON ");
-            if (line.Length <= 25)
+            if (isForGedcom7Writer || line.Length <= 25)
             {
                 sw.Write(line);
             }
@@ -1010,7 +1023,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelStr);
             sw.Write(" FAX ");
-            if (line.Length <= 60)
+            if (isForGedcom7Writer || line.Length <= 60)
             {
                 sw.Write(line);
             }
@@ -1033,7 +1046,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelStr);
             sw.Write(" FAX ");
-            if (line.Length <= 60)
+            if (isForGedcom7Writer || line.Length <= 60)
             {
                 sw.Write(line);
             }
@@ -1056,7 +1069,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelStr);
             sw.Write(" FAX ");
-            if (line.Length <= 60)
+            if (isForGedcom7Writer || line.Length <= 60)
             {
                 sw.Write(line);
             }
@@ -1079,7 +1092,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelStr);
             sw.Write(" EMAIL ");
-            if (line.Length <= 120)
+            if (isForGedcom7Writer || line.Length <= 120)
             {
                 sw.Write(line);
             }
@@ -1102,7 +1115,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelStr);
             sw.Write(" EMAIL ");
-            if (line.Length <= 120)
+            if (isForGedcom7Writer || line.Length <= 120)
             {
                 sw.Write(line);
             }
@@ -1125,7 +1138,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelStr);
             sw.Write(" EMAIL ");
-            if (line.Length <= 120)
+            if (isForGedcom7Writer || line.Length <= 120)
             {
                 sw.Write(line);
             }
@@ -1148,7 +1161,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelStr);
             sw.Write(" WWW ");
-            if (line.Length <= 120)
+            if (isForGedcom7Writer || line.Length <= 120)
             {
                 sw.Write(line);
             }
@@ -1171,7 +1184,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelStr);
             sw.Write(" WWW ");
-            if (line.Length <= 120)
+            if (isForGedcom7Writer || line.Length <= 120)
             {
                 sw.Write(line);
             }
@@ -1194,7 +1207,7 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             sw.Write(Environment.NewLine);
             sw.Write(levelStr);
             sw.Write(" WWW ");
-            if (line.Length <= 120)
+            if (isForGedcom7Writer || line.Length <= 120)
             {
                 sw.Write(line);
             }

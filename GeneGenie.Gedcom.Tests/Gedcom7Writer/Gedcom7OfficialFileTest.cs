@@ -31,19 +31,7 @@ public sealed class Gedcom7OfficialFileTest(ITestOutputHelper output) : IDisposa
     // expected to come back unchanged.
     private static readonly Dictionary<string, string> SkipReasons = new(StringComparer.Ordinal)
     {
-        ["age.ged"] = "Ages in weeks come back in days (3w as 21d, 0w as 0d), and ages whose every number is 0 as STILLBORN; see TODO.md",
-        ["date.ged"] = "GREGORIAN before a single date is dropped (GREGORIAN 1601 as 1601); BET dates with the later date first are swapped; see TODO.md",
-        ["extensions.ged"] = "SCHMA loses the unused _STRUCT; SOUR.DATA.EVEN loses _CHILD and the _CREATOR under it; see TODO.md",
-        ["lang.ged"] = "SCHMA, whose only tag is unused, is dropped; a submitter keeps only 3 of its LANG; see TODO.md",
-        ["long-url.ged"] = "WWW is cut to 120 characters, and an empty ADDR is added under SUBM; see TODO.md",
-        ["maximal70-lds.ged"] = "MARR Y loses its Y; CHIL @VOID@ moves; only the last SLGS is kept; NAMEs are rebuilt (jr. becomes ., // is added); see TODO.md",
-        ["maximal70-memories1.ged"] = "MARR Y loses its Y; CHIL @VOID@ moves; NAMEs are rebuilt (jr. becomes ., // is added); see TODO.md",
-        ["maximal70-memories2.ged"] = "MARR Y loses its Y; CHIL @VOID@ moves; NAMEs are rebuilt (jr. becomes ., // is added); see TODO.md",
-        ["maximal70-tree1.ged"] = "MARR Y loses its Y; CHIL @VOID@ moves; NAMEs are rebuilt (jr. becomes ., // is added); see TODO.md",
-        ["maximal70-tree2.ged"] = "Family events and BAPM lose their Y, RESI its text and NCHI its TYPE; CHIL @VOID@ moves; NAMEs are rebuilt (jr. becomes ., // is added); see TODO.md",
-        ["maximal70.ged"] = "Lost or changed: header NOTE substructures, DEST and PLAC, unused SCHMA tags, RESN lists, event payloads, NCHI TYPE, TIME beside a PHRASE, SDATE, event UID and ASSO, @VOID@ order, all but the last SLGS (an earlier one's NOTE comes back as a SNOTE record nothing points to), all but one REFN, NAME text and TRAN, PHRASE under NAME.TYPE, ALIA and a citation's EVEN, MEDI, FILE.TRAN, OBJE.RESN, TEXT's MIME and LANG, two DATA.TEXT joined into one, PLAC's LANG and TRAN, DATA.EVEN lists; see TODO.md",
-        ["obje-1.ged"] = "FILE.FORM.MEDI is dropped; see TODO.md",
-        ["warnings70.ged"] = "Only the last of a family's four SLGS is kept; see TODO.md",
+        ["age.ged"] = "Ages in weeks come back in days (3w as 21d, 0w as 0d); see TODO.md",
     };
 
     // UTF-8 that throws on bytes that aren't UTF-8, and leaves a byte-order mark in the text, for Gedcom7Tree to read.

@@ -271,6 +271,25 @@ public sealed class GedcomSurnamePrefixTest : IDisposable
         Assert.Contains("1 NAME Juan /Hernandez, Martinez/", File.ReadAllLines(output));
     }
 
+    /// <summary>
+    /// The text after the surname's closing slash is the suffix, however long the surname prefix is; the 5.5.1 writer
+    /// writes it as NSFX, so a suffix cut short there is lost from the file. The names are from TODO.md and
+    /// maximal70.ged.
+    /// </summary>
+    /// <param name="nameLine">The NAME line.</param>
+    /// <param name="suffix">The suffix expected.</param>
+    [Theory]
+    [InlineData("1 NAME Dr. John /van Smith/ Jr.", "Jr.")]
+    [InlineData("1 NAME Lt. Cmndr. Joseph \"John\" /de Allen/ jr.", "jr.")]
+    public void Suffix_after_a_surname_with_a_prefix_is_read_whole(string nameLine, string suffix)
+    {
+        var path = files.Write(Person(nameLine));
+
+        var reader = GedcomRecordReader.CreateReader(path);
+
+        Assert.Equal(suffix, SingleName(reader).Suffix);
+    }
+
     private static GedcomName SingleName(GedcomRecordReader reader)
     {
         return reader.Database.Individuals.Single().Names.Single();

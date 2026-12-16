@@ -82,6 +82,17 @@ internal static partial class Gedcom7Enumerations
     private static readonly Enumeration Sexes = new(["M", "F", "X", "U"], "U") { ByFirstLetter = true };
 
     /// <summary>
+    /// Tells whether a tag is one of the events of an individual or a family, whose payload is Y or nothing in 7.0
+    /// (payloads.tsv: Y|&lt;NULL&gt;).
+    /// </summary>
+    /// <param name="tag">The tag of a substructure of an individual or a family.</param>
+    /// <returns>True if the tag is an event's.</returns>
+    public static bool IsEvent(string tag)
+    {
+        return Events.Contains(tag);
+    }
+
+    /// <summary>
     /// Writes the enumeration payloads of a structure's substructures as 7.0 values.
     /// </summary>
     /// <param name="parent">The structure, whose substructures are changed or replaced in place.</param>

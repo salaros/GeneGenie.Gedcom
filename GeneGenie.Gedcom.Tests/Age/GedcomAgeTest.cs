@@ -114,4 +114,20 @@ public sealed class GedcomAgeTest : IDisposable
 
         Assert.Contains($"2 AGE {expected}", File.ReadAllLines(output));
     }
+
+    /// <summary>
+    /// An age whose every number is 0 is saved as the file gave it, not as the word STILLBORN, which says more: that
+    /// the child was born dead.
+    /// </summary>
+    [Fact]
+    public void Age_with_every_number_zero_is_saved_as_it_was_read()
+    {
+        var path = files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", "1 NAME Jane /Doe/", "1 DEAT", "2 AGE 0y 0m 0d"));
+        var database = GedcomRecordReader.CreateReader(path).Database;
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(database, output);
+
+        Assert.Contains("2 AGE 0y 0m 0d", File.ReadAllLines(output));
+    }
 }

@@ -56,6 +56,8 @@ public sealed class Gedcom7KeptStructureTest : IDisposable
     [InlineData("0 @F1@ FAM|1 MARR|2 HUSB|3 AGE 25y|4 PHRASE Twenty-five", "1 MARR", "1 MARR|2 HUSB|3 AGE 25y|4 PHRASE Twenty-five")]
     [InlineData("0 @F1@ FAM|1 MARR|2 WIFE|3 AGE 23y|4 PHRASE Twenty-three", "1 MARR", "1 MARR|2 WIFE|3 AGE 23y|4 PHRASE Twenty-three")]
     [InlineData("0 @F1@ FAM|1 NCHI 2|2 HUSB|3 AGE 25y|2 WIFE|3 AGE 23y", "1 NCHI 2", "1 NCHI 2|2 HUSB|3 AGE 25y|2 WIFE|3 AGE 23y")]
+    [InlineData("0 @F1@ FAM|1 NCHI 2|2 TYPE Type of children", "1 NCHI 2", "1 NCHI 2|2 TYPE Type of children")]
+    [InlineData("0 @F1@ FAM|1 NCHI 2|2 TYPE Type of children|2 DATE 1 JAN 2000|3 TIME 10:00|2 NOTE Counted", "1 NCHI 2", "1 NCHI 2|2 TYPE Type of children|2 DATE 1 JAN 2000|3 TIME 10:00|2 NOTE Counted")]
     [InlineData("0 @F1@ FAM|1 MARR|2 WIFE|3 AGE|4 PHRASE Young", "1 MARR", "1 MARR|2 WIFE|3 AGE|4 PHRASE Young")]
     [InlineData("0 @F1@ FAM|1 RESI|2 HUSB|3 AGE|4 PHRASE Old", "1 RESI", "1 RESI|2 HUSB|3 AGE|4 PHRASE Old")]
     [InlineData("0 @F1@ FAM|1 MARR|2 HUSB|3 AGE 25y|2 WIFE|3 AGE|4 PHRASE Young", "1 MARR", "1 MARR|2 HUSB|3 AGE 25y|2 WIFE|3 AGE|4 PHRASE Young")]
@@ -64,6 +66,29 @@ public sealed class Gedcom7KeptStructureTest : IDisposable
     [InlineData("0 @I1@ INDI|1 BAPL|2 NOTE Hello|3 TRAN Bonjour|4 LANG fr|3 MIME text/plain", "1 BAPL", "1 BAPL|2 NOTE Hello|3 TRAN Bonjour|4 LANG fr|3 MIME text/plain")]
     [InlineData("0 @I1@ INDI|1 BAPL|2 STAT PRE_1970|3 DATE 1 JAN 2000", "1 BAPL", "1 BAPL|2 STAT PRE_1970|3 DATE 1 JAN 2000")]
     [InlineData("0 @F1@ FAM|1 SLGS|2 STAT DNS_CAN|3 DATE 1 JAN 2000", "2 STAT DNS_CAN", "2 STAT DNS_CAN|3 DATE 1 JAN 2000")]
+    [InlineData("0 @I1@ INDI|1 NAME John /Doe/|2 TRAN npfx John /spfx Doe/ nsfx|3 LANG en-GB|3 NPFX npfx|3 GIVN John|3 NICK John|3 SPFX spfx|3 SURN Doe|3 NSFX nsfx", "1 NAME John /Doe/", "1 NAME John /Doe/|2 TRAN npfx John /spfx Doe/ nsfx|3 LANG en-GB|3 NPFX npfx|3 GIVN John|3 NICK John|3 SPFX spfx|3 SURN Doe|3 NSFX nsfx")]
+    [InlineData("0 @I1@ INDI|1 NAME John /Doe/|2 TYPE OTHER|3 PHRASE Name type phrase", "1 NAME John /Doe/", "1 NAME John /Doe/|2 TYPE OTHER|3 PHRASE Name type phrase")]
+    [InlineData("0 @O1@ OBJE|1 FILE a.jpg|2 FORM image/jpeg|1 RESN PRIVACY", "1 RESN PRIVACY", "1 RESN PRIVACY")]
+    [InlineData("0 @O1@ OBJE|1 FILE a.jpg|2 FORM image/jpeg|3 MEDI OTHER|4 PHRASE Scrapbook", "1 FILE a.jpg", "1 FILE a.jpg|2 FORM image/jpeg|3 MEDI OTHER|4 PHRASE Scrapbook")]
+    [InlineData("0 @O1@ OBJE|1 FILE a.mp3|2 FORM audio/mpeg|2 TRAN a.ogg|3 FORM audio/ogg", "1 FILE a.mp3", "1 FILE a.mp3|2 FORM audio/mpeg|2 TRAN a.ogg|3 FORM audio/ogg")]
+    [InlineData("0 @I1@ INDI|1 REFN 1|2 TYPE User-generated identifier|1 REFN 10|2 TYPE User-generated identifier", "1 REFN 1", "1 REFN 1|2 TYPE User-generated identifier")]
+    [InlineData("0 @U1@ SUBM|1 NAME Someone|1 REFN 1|2 TYPE User-generated identifier", "1 REFN 1", "1 REFN 1|2 TYPE User-generated identifier")]
+    [InlineData("0 @I1@ INDI|1 RESN CONFIDENTIAL, LOCKED", "1 RESN CONFIDENTIAL, LOCKED", "1 RESN CONFIDENTIAL, LOCKED")]
+    [InlineData("0 @F1@ FAM|1 RESN LOCKED, PRIVACY", "1 RESN LOCKED, PRIVACY", "1 RESN LOCKED, PRIVACY")]
+    [InlineData("0 @I1@ INDI|1 DEAT Y|2 RESN CONFIDENTIAL, LOCKED", "1 DEAT Y", "1 DEAT Y|2 RESN CONFIDENTIAL, LOCKED")]
+    [InlineData("0 @O1@ OBJE|1 FILE a.jpg|2 FORM image/jpeg|1 RESN CONFIDENTIAL, LOCKED", "1 RESN CONFIDENTIAL, LOCKED", "1 RESN CONFIDENTIAL, LOCKED")]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 DATE 27 MAR 2022|3 TIME 16:02|3 PHRASE Afternoon", "1 BIRT", "1 BIRT|2 DATE 27 MAR 2022|3 PHRASE Afternoon|3 TIME 16:02")]
+    [InlineData("0 @I1@ INDI|1 DEAT|2 SDATE 28 MAR 2022|3 TIME 16:47|3 PHRASE sdate phrase", "1 DEAT", "1 DEAT|2 SDATE 28 MAR 2022|3 TIME 16:47|3 PHRASE sdate phrase")]
+    [InlineData("0 @F1@ FAM|1 MARR|2 SDATE 27 MAR 2022", "1 MARR", "1 MARR|2 SDATE 27 MAR 2022")]
+    [InlineData("0 @I1@ INDI|1 DEAT|2 UID bbcc0025-34cb-4542-8cfb-45ba201c9c2c|2 UID 9ead4205-5bad-4c05-91c1-0aecd3f5127d", "1 DEAT", "1 DEAT|2 UID bbcc0025-34cb-4542-8cfb-45ba201c9c2c|2 UID 9ead4205-5bad-4c05-91c1-0aecd3f5127d")]
+    [InlineData("0 @F1@ FAM|1 MARR|2 UID bbcc0025-34cb-4542-8cfb-45ba201c9c2c", "1 MARR", "1 MARR|2 UID bbcc0025-34cb-4542-8cfb-45ba201c9c2c")]
+    [InlineData("0 @I1@ INDI|1 DEAT|2 ASSO @I2@|3 ROLE CHIL|2 ASSO @VOID@|3 ROLE PARENT|0 @I2@ INDI", "1 DEAT", "1 DEAT|2 ASSO @I2@|3 ROLE CHIL|2 ASSO @VOID@|3 ROLE PARENT")]
+    [InlineData("0 @I1@ INDI|1 ALIA @I2@|2 PHRASE Alias|0 @I2@ INDI", "1 ALIA @I2@", "1 ALIA @I2@|2 PHRASE Alias")]
+    [InlineData("0 @I1@ INDI|1 SOUR @S1@|2 EVEN BIRT|3 PHRASE Event phrase|3 ROLE OTHER|4 PHRASE Role phrase|0 @S1@ SOUR|1 TITL Book", "1 SOUR @S1@", "1 SOUR @S1@|2 EVEN BIRT|3 PHRASE Event phrase|3 ROLE OTHER|4 PHRASE Role phrase")]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 PLAC Moskva|3 LANG ru-Latn|3 TRAN Moscow|4 LANG en", "2 PLAC Moskva", "2 PLAC Moskva|3 LANG ru-Latn|3 TRAN Moscow|4 LANG en")]
+    [InlineData("0 @S1@ SOUR|1 DATA|2 EVEN BIRT|3 PLAC Somewhere|4 LANG en-US|4 TRAN Elsewhere|5 LANG en-GB", "3 PLAC Somewhere", "3 PLAC Somewhere|4 LANG en-US|4 TRAN Elsewhere|5 LANG en-GB")]
+    [InlineData("0 @S1@ SOUR|1 TEXT Source text|2 MIME text/plain|2 LANG en-US", "1 TEXT Source text", "1 TEXT Source text|2 MIME text/plain|2 LANG en-US")]
+    [InlineData("0 @I1@ INDI|1 SOUR @S1@|2 DATA|3 TEXT Text 1|4 MIME text/plain|4 LANG en-US|3 TEXT Text 2|4 MIME text/plain|4 LANG en-US|0 @S1@ SOUR|1 TITL Book", "2 DATA", "2 DATA|3 TEXT Text 1|4 MIME text/plain|4 LANG en-US|3 TEXT Text 2|4 MIME text/plain|4 LANG en-US")]
     public void Structure_is_written_back_to_gedcom7(string lines, string firstLine, string expected)
     {
         var database = Read(lines);
@@ -110,6 +135,7 @@ public sealed class Gedcom7KeptStructureTest : IDisposable
     [InlineData("0 @I1@ INDI|1 DEAT|2 AGE|3 PHRASE Infant", "AGE")]
     [InlineData("0 @F1@ FAM|1 MARR|2 HUSB|3 AGE 25y|4 PHRASE Twenty-five", "PHRASE")]
     [InlineData("0 @F1@ FAM|1 NCHI 2|2 HUSB|3 AGE 25y", "HUSB")]
+    [InlineData("0 @F1@ FAM|1 NCHI 2|2 TYPE Type of children", "TYPE")]
     [InlineData("0 @F1@ FAM|1 MARR|2 WIFE|3 AGE|4 PHRASE Young", "WIFE")]
     [InlineData("0 @F1@ FAM|1 CHIL @I1@|2 PHRASE Eldest|0 @I1@ INDI|1 FAMC @F1@", "PHRASE")]
     [InlineData("0 @I1@ INDI|1 BIRT|2 DATE 1 JAN 1900|3 TIME 10:00", "TIME")]
@@ -120,6 +146,14 @@ public sealed class Gedcom7KeptStructureTest : IDisposable
     [InlineData("0 @N1@ SNOTE Shared text|1 LANG en-GB", "LANG")]
     [InlineData("0 @N1@ SNOTE Shared text|1 EXID 9|2 TYPE http://example.com/notes", "EXID")]
     [InlineData("0 @N1@ SNOTE Shared text|1 CREA|2 DATE 1 JAN 2000", "CREA")]
+    [InlineData("0 @I1@ INDI|1 NAME John /Doe/|2 TRAN Jon /Do/|3 LANG en-GB", "TRAN")]
+    [InlineData("0 @I1@ INDI|1 NAME John /Doe/|2 TYPE OTHER|3 PHRASE Name type phrase", "PHRASE")]
+    [InlineData("0 @O1@ OBJE|1 FILE a.jpg|2 FORM image/jpeg|1 RESN PRIVACY", "RESN")]
+    [InlineData("0 @O1@ OBJE|1 FILE a.jpg|2 FORM image/jpeg|3 MEDI OTHER|4 PHRASE Scrapbook", "PHRASE")]
+    [InlineData("0 @O1@ OBJE|1 FILE a.mp3|2 FORM audio/mpeg|2 TRAN a.ogg|3 FORM audio/ogg", "TRAN")]
+    [InlineData("0 @U1@ SUBM|1 NAME Someone|1 REFN 1|2 TYPE User-generated identifier", "REFN")]
+    [InlineData("0 @I1@ INDI|1 DEAT|2 SDATE 28 MAR 2022|3 TIME 16:47", "SDATE")]
+    [InlineData("0 @I1@ INDI|1 DEAT|2 ASSO @I2@|3 ROLE CHIL|0 @I2@ INDI", "ASSO")]
     public void Gedcom7_only_structure_is_left_out_of_gedcom551(string lines, string tag)
     {
         var database = Read(lines);
@@ -157,6 +191,25 @@ public sealed class Gedcom7KeptStructureTest : IDisposable
     }
 
     /// <summary>
+    /// 5.5.1's header has a DEST, a PLAC.FORM and extension structures too, so a 7.0 file's are written to 5.5.1.
+    /// </summary>
+    /// <param name="headerLines">Lines in the header, with a bar between lines.</param>
+    /// <param name="firstLine">The first line of the structure.</param>
+    [Theory]
+    [InlineData("1 DEST https://gedcom.io/", "1 DEST https://gedcom.io/")]
+    [InlineData("1 PLAC|2 FORM City, County, State, Country", "1 PLAC")]
+    [InlineData("1 _HME Home|2 _KIND page", "1 _HME Home")]
+    public void Header_structure_is_written_to_gedcom551(string headerLines, string firstLine)
+    {
+        var path = files.Write(Gedcom7Files.WithHeader(Gedcom7Files.Lines(headerLines), []));
+        var database = GedcomRecordReader.CreateReader(path).Database;
+
+        var written = Gedcom7Files.WriteGedcom551(files, database);
+
+        Assert.Equal(Gedcom7Files.Lines(headerLines), Gedcom7Output.Structure(written, firstLine));
+    }
+
+    /// <summary>
     /// NCHI gives a count, which both versions write as a number, not as a pointer such as @2@.
     /// </summary>
     [Fact]
@@ -167,6 +220,19 @@ public sealed class Gedcom7KeptStructureTest : IDisposable
         var written = Gedcom7Files.WriteGedcom551(files, database);
 
         Assert.Contains("1 NCHI 2", written);
+    }
+
+    /// <summary>
+    /// 5.5.1's RESN holds one value (RESTRICTION_NOTICE), so a 7.0 list is written to it as its first restriction.
+    /// </summary>
+    [Fact]
+    public void Restriction_list_is_written_to_gedcom551_as_its_first_restriction()
+    {
+        var database = Read("0 @I1@ INDI|1 RESN CONFIDENTIAL, LOCKED");
+
+        var written = Gedcom7Files.WriteGedcom551(files, database);
+
+        Assert.Contains("1 RESN confidential", written);
     }
 
     /// <summary>

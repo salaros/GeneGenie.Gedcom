@@ -162,6 +162,20 @@ public sealed class Gedcom7ReaderTest : IDisposable
     }
 
     /// <summary>
+    /// 7.0's RESN is a list (type-List#Enum), such as <c>CONFIDENTIAL, LOCKED</c>. RestrictionNotice holds one value,
+    /// so it gets the first, not a value the list doesn't name.
+    /// </summary>
+    [Fact]
+    public void Restriction_list_is_read_as_its_first_restriction()
+    {
+        var path = files.Write(Gedcom7Files.Gedcom7("0 @I1@ INDI", "1 RESN CONFIDENTIAL, LOCKED"));
+
+        var reader = GedcomRecordReader.CreateReader(path);
+
+        Assert.Equal(GedcomRestrictionNotice.Confidential, reader.Database.Individuals.Single().RestrictionNotice);
+    }
+
+    /// <summary>
     /// SEX X, for intersex people, is new in 7.0 and must not be lost.
     /// </summary>
     [Fact]

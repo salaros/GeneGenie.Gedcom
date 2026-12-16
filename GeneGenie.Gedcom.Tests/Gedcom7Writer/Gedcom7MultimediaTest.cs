@@ -195,4 +195,30 @@ public sealed class Gedcom7MultimediaTest : IDisposable
 
         Assert.Equal(["1 FILE scan", "2 FORM image/jpeg", "2 TITL Census page"], Gedcom7Output.Structure(lines, "1 FILE scan"));
     }
+
+    /// <summary>
+    /// 7.0 gives a file's medium under its format, FILE.FORM.MEDI, as the official obje-1.ged does, and a 7.0 file
+    /// read and saved keeps it there.
+    /// </summary>
+    [Fact]
+    public void Gedcom7_file_medium_is_written_back_under_the_format()
+    {
+        string[] file = ["1 FILE example.jpg", "2 FORM image/jpeg", "3 MEDI PHOTO"];
+
+        var lines = Gedcom7Output.FromGedcom7(files, [], ["0 @O1@ OBJE", .. file]);
+
+        Assert.Equal(file, Gedcom7Output.Structure(lines, "1 FILE example.jpg"));
+    }
+
+    /// <summary>
+    /// 5.5.1's FILE.FORM.TYPE is 7.0's FILE.FORM.MEDI, whose value is an enumeration, so a 5.5.1 medium is written as
+    /// the 7.0 value of the same name.
+    /// </summary>
+    [Fact]
+    public void Gedcom551_file_medium_is_written_as_medi_under_the_format()
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @O1@ OBJE", "1 FILE scan", "2 FORM jpeg", "3 TYPE photo");
+
+        Assert.Equal(["1 FILE scan", "2 FORM image/jpeg", "3 MEDI PHOTO"], Gedcom7Output.Structure(lines, "1 FILE scan"));
+    }
 }

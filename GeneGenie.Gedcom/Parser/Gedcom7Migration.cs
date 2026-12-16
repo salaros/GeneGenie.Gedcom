@@ -48,7 +48,8 @@ internal static partial class Gedcom7Migration
     /// </summary>
     /// <param name="records">The level 0 structures, header and trailer left out.</param>
     /// <param name="sourceSystem">The 5.5.1 header's SOUR, the system whose record ids RIN holds.</param>
-    public static void Migrate(List<Gedcom7Node> records, string sourceSystem)
+    /// <param name="isReadFromGedcom7">Whether the records were read from a 7.0 file, whose BET dates keep their order.</param>
+    public static void Migrate(List<Gedcom7Node> records, string sourceSystem, bool isReadFromGedcom7)
     {
         records.RemoveAll(record => record.Tag == "SUBN");
 
@@ -65,7 +66,7 @@ internal static partial class Gedcom7Migration
             }
 
             Gedcom7RequiredStructures.AddToRecord(record);
-            MigrateSubstructures(record, sourceSystem);
+            MigrateSubstructures(record, sourceSystem, isReadFromGedcom7);
         }
     }
 
@@ -88,12 +89,12 @@ internal static partial class Gedcom7Migration
 
             foreach (var date in data.Children.Where(child => child.Tag == "DATE"))
             {
-                MigrateDate(date, isExact: true);
+                MigrateDate(date, isExact: true, isReadFromGedcom7: false);
             }
         }
     }
 
-    private static void MigrateSubstructures(Gedcom7Node node, string sourceSystem)
+    private static void MigrateSubstructures(Gedcom7Node node, string sourceSystem, bool isReadFromGedcom7)
     {
         // A change date is an exact date (payloads.tsv: DATE-exact is type-Date#exact), which has no PHRASE, so a
         // change date that can't be written as one is left out.
@@ -134,6 +135,11 @@ internal static partial class Gedcom7Migration
                 MigrateAge(child);
             }
 
+            if (node.Tag is "INDI" or "FAM" && Gedcom7Enumerations.IsEvent(child.Tag))
+            {
+                MigrateEventPayload(child);
+            }
+
             if (node.Tag == "OBJE" && child.Tag == "FILE")
             {
                 child.Payload = Gedcom7MultimediaFiles.Url(child.Payload);
@@ -147,10 +153,31 @@ internal static partial class Gedcom7Migration
             if (child.Tag == "DATE")
             {
                 // The DATE of a change date and of an ordinance's status is DATE-exact; FAMC.STAT has no DATE.
-                MigrateDate(child, isExact: node.Tag is "CHAN" or "STAT");
+                MigrateDate(child, isExact: node.Tag is "CHAN" or "STAT", isReadFromGedcom7);
             }
 
-            MigrateSubstructures(child, sourceSystem);
+            MigrateSubstructures(child, sourceSystem, isReadFromGedcom7);
+        }
+    }
+
+    // An event's payload is Y or nothing in 7.0 (payloads.tsv: Y|<NULL>), as on an individual's BIRT, CHR and DEAT and
+    // on every family event in 5.5.1. A y in lower case still says the event happened. Other text, which neither
+    // version allows there, is kept in a NOTE under the event, which then has no payload.
+    private static void MigrateEventPayload(Gedcom7Node occurrence)
+    {
+        var text = occurrence.Payload.Trim();
+
+        if (text.Equals("Y", StringComparison.OrdinalIgnoreCase))
+        {
+            occurrence.Payload = "Y";
+            return;
+        }
+
+        occurrence.Payload = string.Empty;
+
+        if (text.Length > 0)
+        {
+            occurrence.Children.Insert(0, new Gedcom7Node("NOTE", text));
         }
     }
 
@@ -328,8 +355,8 @@ internal static partial class Gedcom7Migration
     // INT 1 JAN 1900 (New year's day) is 1 JAN 1900 with a phrase, and (Unknown) an empty date. A date that isn't
     // written as 7.0 writes it, such as CIRCA 1910 or 30 JAN 1648/9, keeps its 5.5.1 text in a PHRASE under what 7.0
     // can express of it, which is an empty date when it isn't a date at all (migration guide, Dual Dating). An exact
-    // date can't have a PHRASE.
-    private static void MigrateDate(Gedcom7Node date, bool isExact)
+    // date can't have a PHRASE. A BET date read from a 7.0 file keeps its order, which 7.0.18 doesn't constrain.
+    private static void MigrateDate(Gedcom7Node date, bool isExact, bool isReadFromGedcom7)
     {
         var written = date.Payload.Trim();
         var interpreted = InterpretedDate().Match(written);
@@ -337,7 +364,18 @@ internal static partial class Gedcom7Migration
         var text = interpreted.Success ? interpreted.Groups["calendar"].Value + interpreted.Groups["date"].Value : written;
 
         var isDate = Gedcom7Dates.TryConvert(CalendarKeywords(LaterOfDualYears(text)), out var converted, out var isReworded);
-        date.Payload = isDate ? EarliestFirst(converted) : string.Empty;
+
+        if (isDate && isExact)
+        {
+            converted = Gedcom7Dates.WithoutGregorianCalendar(converted);
+        }
+
+        if (isDate && !isReadFromGedcom7)
+        {
+            converted = EarliestFirst(converted);
+        }
+
+        date.Payload = isDate ? converted : string.Empty;
 
         if (!isDate || (phrase == null && (isReworded || DualYear().IsMatch(text))))
         {
@@ -363,8 +401,9 @@ internal static partial class Gedcom7Migration
             && Gedcom7Dates.IsExact(converted);
     }
 
-    // 7.0 puts the earlier date of a BET date first (migrate.md, Date Ranges). The library's DateTime has no epoch,
-    // so a date before the common era is compared by its epoch, and two such dates by their years, later year first.
+    // A 5.5.1 BET date is written earliest first, as migrate.md (Date Ranges) says 7.0 needs. The library's DateTime
+    // has no epoch, so a date before the common era is compared by its epoch, and two such dates by their years, later
+    // year first.
     private static string EarliestFirst(string date)
     {
         var and = date.IndexOf(" AND ", StringComparison.Ordinal);

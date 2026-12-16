@@ -55,6 +55,10 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
     // True when the text as parsed names the first date's calendar after a keyword, as in BEF @#DJULIAN@ 1700, so
     // no calendar escape is written in front of it.
     private bool calendarInText;
+
+    // True when the date names the default Gregorian calendar in front of it, as in GREGORIAN 1601 or
+    // @#DGREGORIAN@ 1601, so the escape is written back. It is cleared when the calendar is changed in code.
+    private bool isGregorianNamed;
     private string time;
     private string date1;
     private int partsParsed1;
@@ -96,14 +100,14 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
     }
 
     // The GEDCOM 5.5.1 escape naming the date's calendar, spelled as the specification spells it, such as
-    // @#DJULIAN@, or empty for the default Gregorian calendar.
+    // @#DJULIAN@, or empty for the default Gregorian calendar unless the date named it.
     private string CalendarEscape
     {
         get
         {
             return dateType switch
             {
-                GedcomDateType.Gregorian => string.Empty,
+                GedcomDateType.Gregorian => isGregorianNamed ? "@#DGREGORIAN@ " : string.Empty,
                 GedcomDateType.French => "@#DFRENCH R@ ",
                 _ => $"@#D{dateType.ToString().ToUpperInvariant()}@ ",
             };
@@ -137,6 +141,7 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
             if (value != dateType)
             {
                 dateType = value;
+                isGregorianNamed = false;
                 Changed();
             }
         }
@@ -737,6 +742,9 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
 
         calendarInText = firstCalendar != null;
         DateType = DateTypeOf(firstCalendar ?? wholeDateCalendar);
+
+        // Set after DateType, whose setter clears it.
+        isGregorianNamed = wholeDateCalendar == "DGREGORIAN";
 
         // GEDCOM 7 can name a calendar, month or epoch with an extension tag, as in _CALENDAR 8 _MONTH 190 _EPOCH.
         // The library can't convert such a date. A date that starts with one, and names no other calendar, is in an

@@ -344,15 +344,12 @@ public class GedcomAge
         tw.Write(" AGE ");
 
         // An age read from a word, and not changed since, is written as that word.
-        // Otherwise, never write out INFANT CHILD, this potentially loses information,
-        // always write out < 1 or < 8  and includes months days if set
+        // Otherwise, never write out INFANT CHILD or STILLBORN, this potentially loses information,
+        // always write out < 1 or < 8  and includes months days if set. An age of 0y 0m 0d doesn't say that the child
+        // was born dead, so it is written as numbers too.
         if (word != null)
         {
             tw.Write(word);
-        }
-        else if (StillBorn)
-        {
-            tw.Write("STILLBORN");
         }
         else
         {

@@ -152,4 +152,44 @@ public sealed class Gedcom7NameTest : IDisposable
 
         Assert.Equal(["1 NAME Hendrik /van Veen/", "2 SURN van Veen"], Gedcom7Output.Structure(lines, "1 NAME Hendrik /van Veen/"));
     }
+
+    /// <summary>
+    /// A 7.0 NAME value is free text with an optional surname between slashes (7.0.18 2 Personal Name), so the
+    /// value is written back as it was read: a name with no surname gains no slashes, and text the pieces don't
+    /// hold, such as a nickname in quotes, is kept. The names are maximal70.ged's.
+    /// </summary>
+    /// <param name="nameLine">The NAME line, read and expected back.</param>
+    [Theory]
+    [InlineData("1 NAME Aka")]
+    [InlineData("1 NAME Lt. Cmndr. Joseph \"John\" /de Allen/ jr.")]
+    public void Name_value_is_written_back_as_read(string nameLine)
+    {
+        var lines = Gedcom7Output.FromGedcom7(files, [], "0 @I1@ INDI", nameLine);
+
+        Assert.Equal([nameLine], Gedcom7Output.Structure(lines, nameLine));
+    }
+
+    /// <summary>
+    /// The pieces under a NAME don't replace its value, so the value keeps the nickname in quotes that NICK also
+    /// gives, as maximal70.ged's first NAME does.
+    /// </summary>
+    [Fact]
+    public void Name_value_with_pieces_is_written_back_as_read()
+    {
+        var lines = Gedcom7Output.FromGedcom7(
+            files,
+            [],
+            "0 @I1@ INDI",
+            "1 NAME Lt. Cmndr. Joseph \"John\" /de Allen/ jr.",
+            "2 NPFX Lt. Cmndr.",
+            "2 GIVN Joseph",
+            "2 NICK John",
+            "2 SPFX de",
+            "2 SURN Allen",
+            "2 NSFX jr.");
+
+        Assert.Equal(
+            ["1 NAME Lt. Cmndr. Joseph \"John\" /de Allen/ jr.", "2 NPFX Lt. Cmndr.", "2 GIVN Joseph", "2 NICK John", "2 SPFX de", "2 SURN Allen", "2 NSFX jr."],
+            Gedcom7Output.Structure(lines, "1 NAME Lt. Cmndr. Joseph \"John\" /de Allen/ jr."));
+    }
 }

@@ -113,16 +113,29 @@ internal static partial class Gedcom7Dates
 
     /// <summary>
     /// Whether a 7.0 date is an exact date: a day, month and year in the Gregorian calendar (grammar.abnf, DateExact),
-    /// as a change date must be.
+    /// as a change date must be. A date that names the Gregorian calendar is one, once written without the name.
     /// </summary>
     /// <param name="date">The 7.0 date.</param>
     /// <returns>True if the date is exact.</returns>
     internal static bool IsExact(string date)
     {
-        var words = date.Split(' ');
+        var words = WithoutGregorianCalendar(date).Split(' ');
         const int DayMonthYear = 3;
 
         return words.Length == DayMonthYear && IsInteger(words[0]) && GregorianMonths.Contains(words[1]) && IsInteger(words[2]);
+    }
+
+    /// <summary>
+    /// Takes GREGORIAN, the default calendar, off the front of a 7.0 date, as an exact date (grammar.abnf, DateExact)
+    /// names no calendar.
+    /// </summary>
+    /// <param name="date">The 7.0 date.</param>
+    /// <returns>The date without GREGORIAN in front.</returns>
+    internal static string WithoutGregorianCalendar(string date)
+    {
+        const string Gregorian = "GREGORIAN ";
+
+        return date.StartsWith(Gregorian, StringComparison.Ordinal) ? date[Gregorian.Length..] : date;
     }
 
     private static GedcomDatePeriodParserMapping KeywordAtStart(List<string> words)
@@ -249,7 +262,13 @@ internal static partial class Gedcom7Dates
         return word.Length > 0 && word.All(char.IsAsciiDigit);
     }
 
-    private static bool IsExtensionTag(string word)
+    /// <summary>
+    /// Tells whether a word is a 7.0 extension tag, an underscore and upper-case letters, digits and underscores
+    /// (grammar.abnf extTag).
+    /// </summary>
+    /// <param name="word">The word.</param>
+    /// <returns>True if the word is an extension tag.</returns>
+    internal static bool IsExtensionTag(string word)
     {
         return ExtensionTag().IsMatch(word);
     }

@@ -324,6 +324,7 @@ public class GedcomRecordReader
             }
 
             Flush();
+            Database.IsReadFromGedcom7 = Parser.IsGedcom7;
         }
         finally
         {
@@ -358,6 +359,12 @@ public class GedcomRecordReader
                     header.ContentDescription.Level = 1;
                     header.ContentDescription.XRefID = string.Empty;
                     Database.Remove(xref, header.ContentDescription);
+
+                    // Its citations were read for a note record at level 0, so they move down with it.
+                    foreach (var citation in header.ContentDescription.Sources)
+                    {
+                        citation.Level = header.ContentDescription.Level + 1;
+                    }
                 }
 
                 // brothers keeper doesn't output a source name, so set the name to
@@ -613,7 +620,8 @@ public class GedcomRecordReader
         // pop previous levels from the stack
         current = PopStack(level);
 
-        var isUnderKeptCustomTag = KeepCustomTagLine(current) || KeepGedcom7Line(current) || ReadGedcom7UniqueId(current);
+        var isUnderKeptCustomTag = KeepCustomTagLine(current) || KeepGedcom7Line(current) || ReadGedcom7UniqueId(current)
+            || KeepFurtherUserReference(current) || KeepFurtherCitationText(current);
 
         // A PHRASE only belongs to the DATE directly above it, not to a DATE the library doesn't read.
         if (lastDateLine.Date != null && level <= lastDateLine.Level)
@@ -625,7 +633,21 @@ public class GedcomRecordReader
         {
             // GEDCOM 7 gives a date's wording in a PHRASE under it (issue #118). A date such as BEF 1900 can't
             // hold it, so a 7.0 file's PHRASE is then kept as read, to be written back to 7.0.
-            var isHeld = lineValueType == GedcomLineValueType.DataType && lastDateLine.Date.AddPhrase(lineValue);
+            var date = lastDateLine.Date;
+            var linesUnderDate = date.KeptLinesUnder("DATE", date.Period);
+            var isHeld = lineValueType == GedcomLineValueType.DataType && date.AddPhrase(lineValue);
+
+            // The lines kept under the date, such as a TIME read before the PHRASE, stay with it as the PHRASE
+            // changes its text, to INT 27 MAR 2022 (Afternoon) for example.
+            if (linesUnderDate?.Count > 0)
+            {
+                var linesUnderHeldDate = date.Gedcom7LinesUnder("DATE", date.Period);
+
+                if (linesUnderHeldDate != linesUnderDate)
+                {
+                    linesUnderHeldDate.AddRange(linesUnderDate);
+                }
+            }
 
             if (Parser.IsGedcom7)
             {
@@ -1559,22 +1581,21 @@ public class GedcomRecordReader
                     }
 
                     break;
+                case "TIME":
+                    // The time of day under HEAD.DATE, the transmission date.
+                    if (lineValueType == GedcomLineValueType.DataType && parseState.ParentTag(level) == "DATE"
+                        && headerRecord.TransmissionDate != null)
+                    {
+                        headerRecord.TransmissionDate.Time = lineValue;
+                    }
+
+                    break;
             }
         }
         else if (level == headerRecord.ParsingLevel + 3)
         {
             switch (tag)
             {
-                case "TIME":
-                    if (lineValueType == GedcomLineValueType.DataType)
-                    {
-                        if (headerRecord.TransmissionDate != null)
-                        {
-                            headerRecord.TransmissionDate.Time = lineValue;
-                        }
-                    }
-
-                    break;
                 case "DATE":
                     GedcomDate date = new GedcomDate(Database);
                     date.Level = level;
@@ -1803,28 +1824,13 @@ public class GedcomRecordReader
             switch (tag)
             {
                 case "RESN":
-
-                    // restriction notice
-                    if (lineValueType == GedcomLineValueType.DataType)
-                    {
-                        try
-                        {
-                            familyRecord.RestrictionNotice = EnumHelper.Parse<GedcomRestrictionNotice>(lineValue, true);
-                        }
-                        catch
-                        {
-                            Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a restriction notice the specification allows, so the record was marked confidential.");
-
-                            // default to confidential to protect privacy
-                            familyRecord.RestrictionNotice = GedcomRestrictionNotice.Confidential;
-                        }
-                    }
-
+                    ReadRestrictionNotice(familyRecord);
                     break;
                 case "ANUL":
 
                     // event
                     familyEvent = familyRecord.AddNewEvent(GedcomEventType.ANUL);
+                    ReadEventPayload(familyEvent);
                     parseState.Records.Push(familyEvent);
 
                     break;
@@ -1832,6 +1838,7 @@ public class GedcomRecordReader
 
                     // event
                     familyEvent = familyRecord.AddNewEvent(GedcomEventType.CENS_FAM);
+                    ReadEventPayload(familyEvent);
                     parseState.Records.Push(familyEvent);
 
                     break;
@@ -1839,6 +1846,7 @@ public class GedcomRecordReader
 
                     // event
                     familyEvent = familyRecord.AddNewEvent(GedcomEventType.DIV);
+                    ReadEventPayload(familyEvent);
                     parseState.Records.Push(familyEvent);
 
                     break;
@@ -1846,6 +1854,7 @@ public class GedcomRecordReader
 
                     // event
                     familyEvent = familyRecord.AddNewEvent(GedcomEventType.DIVF);
+                    ReadEventPayload(familyEvent);
                     parseState.Records.Push(familyEvent);
 
                     break;
@@ -1853,6 +1862,7 @@ public class GedcomRecordReader
 
                     // event
                     familyEvent = familyRecord.AddNewEvent(GedcomEventType.ENGA);
+                    ReadEventPayload(familyEvent);
                     parseState.Records.Push(familyEvent);
 
                     break;
@@ -1860,6 +1870,7 @@ public class GedcomRecordReader
 
                     // event
                     familyEvent = familyRecord.AddNewEvent(GedcomEventType.MARB);
+                    ReadEventPayload(familyEvent);
                     parseState.Records.Push(familyEvent);
 
                     break;
@@ -1867,6 +1878,7 @@ public class GedcomRecordReader
 
                     // event
                     familyEvent = familyRecord.AddNewEvent(GedcomEventType.MARC);
+                    ReadEventPayload(familyEvent);
                     parseState.Records.Push(familyEvent);
 
                     break;
@@ -1874,6 +1886,7 @@ public class GedcomRecordReader
 
                     // event
                     familyEvent = familyRecord.AddNewEvent(GedcomEventType.MARR);
+                    ReadEventPayload(familyEvent);
                     parseState.Records.Push(familyEvent);
 
                     break;
@@ -1881,6 +1894,7 @@ public class GedcomRecordReader
 
                     // event
                     familyEvent = familyRecord.AddNewEvent(GedcomEventType.MARL);
+                    ReadEventPayload(familyEvent);
                     parseState.Records.Push(familyEvent);
 
                     break;
@@ -1888,6 +1902,7 @@ public class GedcomRecordReader
 
                     // event
                     familyEvent = familyRecord.AddNewEvent(GedcomEventType.MARS);
+                    ReadEventPayload(familyEvent);
                     parseState.Records.Push(familyEvent);
 
                     break;
@@ -1895,6 +1910,7 @@ public class GedcomRecordReader
 
                     // event
                     familyEvent = familyRecord.AddNewEvent(GedcomEventType.RESI);
+                    ReadEventPayload(familyEvent);
                     parseState.Records.Push(familyEvent);
 
                     break;
@@ -1994,10 +2010,11 @@ public class GedcomRecordReader
 
                     break;
                 case "SLGS": // LDS spouse sealing.
-                    familyRecord.SpouseSealing = new GedcomSpouseSealingRecord();
-                    familyRecord.SpouseSealing.Description = lineValue;
-                    familyRecord.SpouseSealing.Level = level;
-                    parseState.Records.Push(familyRecord.SpouseSealing);
+                    var sealing = new GedcomSpouseSealingRecord();
+                    sealing.Description = lineValue;
+                    sealing.Level = level;
+                    familyRecord.SpouseSealings.Add(sealing);
+                    parseState.Records.Push(sealing);
 
                     break;
                 case "REFN":
@@ -2218,21 +2235,7 @@ public class GedcomRecordReader
 
                     break;
                 case "RESN":
-                    if (lineValueType == GedcomLineValueType.DataType)
-                    {
-                        try
-                        {
-                            individualRecord.RestrictionNotice = EnumHelper.Parse<GedcomRestrictionNotice>(lineValue, true);
-                        }
-                        catch
-                        {
-                            Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a restriction notice the specification allows, so the record was marked confidential.");
-
-                            // default to confidential to protect privacy
-                            individualRecord.RestrictionNotice = GedcomRestrictionNotice.Confidential;
-                        }
-                    }
-
+                    ReadRestrictionNotice(individualRecord);
                     break;
                 case "NAME":
                     if (lineValueType == GedcomLineValueType.DataType)
@@ -2415,6 +2418,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.Birth;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2428,6 +2432,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.CHR;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2441,6 +2446,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.DEAT;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2454,6 +2460,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.BURI;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2467,6 +2474,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.CREM;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2480,6 +2488,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.ADOP;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2493,6 +2502,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.BAPM;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2506,6 +2516,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.BARM;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2519,6 +2530,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.BASM;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2532,6 +2544,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.BLES;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2545,6 +2558,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.CHRA;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2558,6 +2572,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.CONF;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2571,6 +2586,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.FCOM;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2584,6 +2600,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.ORDN;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2597,6 +2614,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.NATU;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2610,6 +2628,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.EMIG;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2623,6 +2642,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.IMMI;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2636,6 +2656,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.CENS;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2649,6 +2670,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.PROB;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2662,6 +2684,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.WILL;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2675,6 +2698,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.GRAD;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -2688,6 +2712,7 @@ public class GedcomRecordReader
                     individualEvent.EventType = GedcomEventType.RETI;
                     individualEvent.Level = level;
                     individualEvent.IndiRecord = individualRecord;
+                    ReadEventPayload(individualEvent);
 
                     individualRecord.Events.Add(individualEvent);
 
@@ -3226,6 +3251,10 @@ public class GedcomRecordReader
                 case "SOUR":
                     AddSourceCitation(multimediaRecord);
                     break;
+                case "RESN":
+                    // GEDCOM 7.0 gives a multimedia record a restriction notice; 5.5.1 doesn't.
+                    ReadRestrictionNotice(multimediaRecord);
+                    break;
             }
         }
         else if (parseState.PreviousTag != string.Empty)
@@ -3296,13 +3325,9 @@ public class GedcomRecordReader
                 {
                     multimediaRecord.Files[multimediaRecord.Files.Count - 1].Title += ContinuedText();
                 }
-                else if (parseState.PreviousTag == "FILE" && tag == "TYPE")
+                else if (IsFileMedium() && multimediaRecord.Files.Count > 0)
                 {
-                    if (lineValueType == GedcomLineValueType.DataType)
-                    {
-                        // TODO: GedcomMultiMediaFile should use the enum?
-                        multimediaRecord.Files[multimediaRecord.Files.Count - 1].SourceMediaType = lineValue;
-                    }
+                    multimediaRecord.Files[^1].SourceMediaType = lineValue;
                 }
             }
         }
@@ -3317,6 +3342,13 @@ public class GedcomRecordReader
     private string ContinuedText()
     {
         return (tag == "CONT" ? Environment.NewLine : string.Empty) + lineValue;
+    }
+
+    // Whether the line gives the medium of a multimedia file: 5.5.1's TYPE or 7.0's MEDI under FILE.FORM.
+    private bool IsFileMedium()
+    {
+        return (tag == "MEDI" || tag == "TYPE") && lineValueType == GedcomLineValueType.DataType
+            && parseState.PreviousTag == "FORM" && parseState.ParentTag(level - 1) == "FILE";
     }
 
     private void ReadNoteRecord()
@@ -3810,6 +3842,7 @@ public class GedcomRecordReader
                             sourceRecord.EventsRecorded.Add(recordedEvent);
 
                             string[] events = lineValue.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+
                             foreach (string e in events)
                             {
                                 string ev = e.Trim();
@@ -3841,10 +3874,24 @@ public class GedcomRecordReader
                                         }
                                         catch
                                         {
-                                            // TODO: shouldn't lose data like this
+                                            // A tag whose type is named otherwise, such as BIRT for Birth.
+                                            if (GedcomEvent.TryTagToType(ev, out eventType))
+                                            {
+                                                recordedEvent.Types.Add(eventType);
+                                            }
+                                            else if (!Gedcom7Dates.IsExtensionTag(ev))
+                                            {
+                                                Warn(GedcomReaderWarningCode.InvalidValue, $"{ev} isn't an event tag, so it was dropped from the events this source recorded.");
+                                            }
                                         }
                                     }
                                 }
+                            }
+
+                            // A list of tags is kept as read, with any extension tag in it, which has no event type.
+                            if (events.All(e => GedcomEvent.TryTagToType(e.Trim(), out _) || Gedcom7Dates.IsExtensionTag(e.Trim())))
+                            {
+                                recordedEvent.KeepTypesAsRead(lineValue);
                             }
                         }
 
@@ -4072,13 +4119,10 @@ public class GedcomRecordReader
                     AddMultimediaRecord(submitterRecord);
                     break;
                 case "LANG":
+                    // 5.5.1 allows 3 and 7.0 any number; the 5.5.1 writer writes the first 3.
                     if (lineValueType == GedcomLineValueType.DataType)
                     {
-                        // only 3 lang are allowed
-                        if (submitterRecord.LanguagePreferences.Count < 3)
-                        {
-                            submitterRecord.LanguagePreferences.Add(lineValue);
-                        }
+                        submitterRecord.LanguagePreferences.Add(lineValue);
                     }
 
                     break;
@@ -4550,22 +4594,7 @@ public class GedcomRecordReader
 
                         break;
                     case "RESN":
-                        // restriction notice
-                        if (lineValueType == GedcomLineValueType.DataType)
-                        {
-                            try
-                            {
-                                eventRecord.RestrictionNotice = EnumHelper.Parse<GedcomRestrictionNotice>(lineValue, true);
-                            }
-                            catch
-                            {
-                                Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a restriction notice the specification allows, so the record was marked confidential.");
-
-                                // default to confidential to protect privacy
-                                eventRecord.RestrictionNotice = GedcomRestrictionNotice.Confidential;
-                            }
-                        }
-
+                        ReadRestrictionNotice(eventRecord);
                         break;
                     case "NOTE":
                         AddNoteRecord(eventRecord);
@@ -5171,6 +5200,21 @@ public class GedcomRecordReader
 
         name = parseState.Records.Peek() as GedcomName;
 
+        // The pieces read from the lines under the NAME are the file's own, so the NAME value is still written as read.
+        name.IsReadingPieceLines = true;
+
+        try
+        {
+            ReadNameLine(name);
+        }
+        finally
+        {
+            name.IsReadingPieceLines = false;
+        }
+    }
+
+    private void ReadNameLine(GedcomName name)
+    {
         if (level == name.ParsingLevel + 1)
         {
             switch (tag)
@@ -5534,6 +5578,20 @@ public class GedcomRecordReader
     }
 
     /// <summary>
+    /// Reads an event's payload as its name, where an EVEN's text is read, so that both writers write it back: the Y
+    /// that says an event happened though its date and place aren't known (5.5.1 on an individual's BIRT, CHR and
+    /// DEAT and on every family event; 7.0 on every event), or a 7.0 family RESI's text.
+    /// </summary>
+    /// <param name="eventRecord">The event the current line starts.</param>
+    private void ReadEventPayload(GedcomEvent eventRecord)
+    {
+        if (lineValueType == GedcomLineValueType.DataType)
+        {
+            eventRecord.EventName = lineValue;
+        }
+    }
+
+    /// <summary>
     /// _PRIM Y (also YES or 1) marks the multimedia file it follows as the one to show first.
     /// When it appears before any FILE, it applies to the file that comes next.
     /// </summary>
@@ -5712,6 +5770,18 @@ public class GedcomRecordReader
             return current == customTagOwner;
         }
 
+        // A custom tag under a source's DATA.EVEN, such as the official extensions.ged's _CREATOR, is kept with the
+        // recorded events.
+        if (current is GedcomSourceRecord source && IsCustomTagUnderRecordedEvents(source))
+        {
+            var recordedEventTag = NewCustomTag();
+            source.EventsRecorded[^1].CustomTags.Add(recordedEventTag);
+            customTagParents.Push((level, recordedEventTag.Children));
+            customTagOwner = current;
+            isKeepingGedcom7Structure = false;
+            return true;
+        }
+
         if (!IsCustomTagToKeep(current))
         {
             return false;
@@ -5753,23 +5823,63 @@ public class GedcomRecordReader
 
             // The extension schema, which the 7.0 writer writes back for the extension tags in its output.
             (GedcomHeader, 1, "SCHMA") => (current.CustomTags, true),
+
+            // The product the file was written for, the default form of the file's places, and the header's
+            // extension structures, which 5.5.1's header can hold too.
+            (GedcomHeader, 1, "DEST" or "PLAC") => (current.CustomTags, false),
+            (GedcomHeader, 1, _) when Parser.Tag.StartsWith('_') => (current.CustomTags, false),
             (GedcomIndividualRecord, 1, "BAPL" or "CONL" or "ENDL" or "SLGC") => (current.CustomTags, false),
             (GedcomIndividualRecord, 1, "INIL") => (current.CustomTags, true),
             (GedcomIndividualRecord or GedcomFamilyRecord, 1, "NO") => (current.CustomTags, true),
             (GedcomIndividualRecord or GedcomFamilyRecord or GedcomMultimediaRecord or GedcomNoteRecord
                 or GedcomRepositoryRecord or GedcomSourceRecord or GedcomSubmitterRecord, 1, "EXID" or "CREA") => (current.CustomTags, true),
             (GedcomPlace, 1, "EXID") => (current.CustomTags, true),
+
+            // 7.0 gives a place name its language and translations, which 5.5.1 doesn't have.
+            (GedcomPlace, 1, "LANG" or "TRAN") => (current.CustomTags, true),
+
+            // 7.0's sort date, which 5.5.1's EVENT_DETAIL doesn't have.
+            (GedcomEvent, 1, "SDATE") => (current.CustomTags, true),
+
+            // 7.0 gives an event associated people, which 5.5.1 gives only a person.
+            (GedcomEvent, 1, "ASSO") => (current.CustomTags, true),
+
+            // 7.0 gives a submitter user reference numbers, which 5.5.1's SUBMITTER_RECORD doesn't have.
+            (GedcomSubmitterRecord, 1, "REFN") => (current.CustomTags, true),
             (GedcomNoteRecord, 1, "TRAN" or "MIME" or "LANG") => (current.CustomTags, true),
-            (GedcomFamilyRecord family, 2, "HUSB" or "WIFE") when parentTag == "NCHI"
-                => (current.Gedcom7LinesUnder("NCHI", family.NumberOfChildren), true),
+            // A name's translation, with its LANG and name pieces; 5.5.1's ROMN and FONE hold a romanised or phonetic
+            // form with a type rather than a language.
+            (GedcomName, 1, "TRAN") => (current.CustomTags, true),
+            (GedcomName name, 2, "PHRASE") when parentTag == "TYPE" => (current.Gedcom7LinesUnder("TYPE", name.Type), true),
+            // A family's NCHI is a family attribute in 7.0, with a TYPE, the spouses' ages, a DATE and the rest of
+            // FAMILY_EVENT_DETAIL under it, where 5.5.1 gives it no lines; the library reads only the number.
+            (GedcomFamilyRecord family, 2, _) when parentTag == "NCHI"
+                =>(current.Gedcom7LinesUnder("NCHI", family.NumberOfChildren), true),
             (GedcomFamilyRecord family, 2, "PHRASE") when parentTag is "HUSB" or "WIFE"
                 => (current.Gedcom7LinesUnder(parentTag, parentTag == "HUSB" ? family.Husband : family.Wife), true),
             (GedcomFamilyRecord family, 2, "PHRASE") when parentTag == "CHIL" && family.Children.Count > 0
                 => (current.Gedcom7LinesUnder($"CHIL {family.Children[^1]}", family.Children[^1]), true),
+            (GedcomSourceRecord source, 2, "MIME" or "LANG") when parentTag == "TEXT" && source.TextText != null
+                => (current.Gedcom7LinesUnder("TEXT", source.TextText.ToString()), true),
+            (GedcomSourceCitation citation, 3, "MIME" or "LANG") when parentTag == "TEXT" && citation.ParsedText != null
+                => (current.Gedcom7LinesUnder("TEXT", citation.ParsedText.ToString()), true),
+            (GedcomSourceCitation citation, 2, "PHRASE") when parentTag == "EVEN" && citation.EventType != null
+                => (current.Gedcom7LinesUnder("EVEN", citation.EventType), true),
+            (GedcomSourceCitation citation, 3, "PHRASE") when parentTag == "ROLE" && citation.Role != null
+                => (current.Gedcom7LinesUnder("ROLE", citation.Role), true),
+            (GedcomIndividualRecord individual, 2, "PHRASE") when parentTag == "ALIA" && individual.Alia.Count > 0
+                => (current.Gedcom7LinesUnder($"ALIA {individual.Alia[^1]}", individual.Alia[^1]), true),
             (GedcomFamilyLink link, 2, "PHRASE") when parentTag is "PEDI" or "STAT"
                 => (current.Gedcom7LinesUnder(parentTag, parentTag == "PEDI" ? link.Pedigree : link.Status), true),
             (GedcomRepositoryCitation citation, 3, "PHRASE") when parentTag == "MEDI" && citation.CallNumbers.Count > 0
                 => (current.Gedcom7LinesUnder($"MEDI {citation.CallNumbers[^1]}", citation.MediaTypes[^1]), true),
+
+            // A multimedia file's MEDI PHRASE, and its TRAN, another form of the file with its own FORM, which 5.5.1
+            // doesn't have. They are kept with the file they were read under, by its name.
+            (GedcomMultimediaRecord media, 4, "PHRASE") when parentTag == "MEDI" && media.Files.Count > 0
+                => (current.Gedcom7LinesUnder($"MEDI {media.Files[^1].Filename}", media.Files[^1].SourceMediaType), true),
+            (GedcomMultimediaRecord media, 2, "TRAN") when parentTag == "FILE" && media.Files.Count > 0
+                => (current.Gedcom7LinesUnder($"FILE {media.Files[^1].Filename}", media.Files[^1].Filename), true),
             (GedcomIndividualEvent individualEvent, 2, "PHRASE") when parentTag == "AGE" && individualEvent.Age != null
                 => (individualEvent.Age.Gedcom7Lines, true),
             (GedcomIndividualEvent, 1, "AGE") when isEmpty => (current.Gedcom7LinesUnder("AGE", null), true),
@@ -5798,11 +5908,120 @@ public class GedcomRecordReader
         }
 
         KeepGedcom7Structure(current, keep.Lines, keep.IsGedcom7Only);
+
+        if (depth == 1 && IsVoidPointer())
+        {
+            keptGedcom7Structure.Structure.SameTagPosition = VoidPointerPosition(current);
+        }
+
+        return true;
+    }
+
+    // Where a void pointer goes among the values its record writes with the same tag: the number of them read before
+    // it. Null where the record doesn't write it among them, so it's written with the record's custom tags.
+    private int? VoidPointerPosition(GedcomRecord current)
+    {
+        return (current, tag) switch
+        {
+            (GedcomFamilyRecord family, "CHIL") => family.Children.Count,
+            (GedcomFamilyRecord family, "ASSO") => family.Associations.Count,
+            (GedcomFamilyRecord family, "SUBM") => family.SubmitterRecords.Count,
+            (GedcomIndividualRecord individual, "ALIA") => individual.Alia.Count,
+            (GedcomIndividualRecord individual, "ANCI") => individual.Anci.Count,
+            (GedcomIndividualRecord individual, "ASSO") => individual.Associations.Count,
+            (GedcomIndividualRecord individual, "DESI") => individual.Desi.Count,
+            (GedcomIndividualRecord individual, "FAMC") => individual.ChildIn.Count,
+            (GedcomIndividualRecord individual, "FAMS") => individual.SpouseIn.Count,
+            (GedcomIndividualRecord individual, "SUBM") => individual.SubmitterRecords.Count,
+            (GedcomSourceRecord source, "REPO") => source.RepositoryCitations.Count,
+            (_, "NOTE") when WritesStandardLines(current) => current.Notes.Count,
+            (_, "OBJE") when WritesStandardLines(current) => current.Multimedia.Count,
+            (_, "SOUR") when WritesStandardLines(current) => current.Sources.Count,
+            _ => null,
+        };
+    }
+
+    // Whether a record writes its notes, citations and multimedia links with GedcomRecord.OutputStandard, which writes
+    // void pointers among them.
+    private static bool WritesStandardLines(GedcomRecord record)
+    {
+        return record is not (GedcomCustomRecord or GedcomFamilyLink or GedcomLocationRecord or GedcomMultimediaLink
+            or GedcomSubmissionRecord or GedcomUserDefinedRecord);
+    }
+
+    /// <summary>
+    /// Reads a RESN onto a record. 7.0 makes RESN a list, such as <c>CONFIDENTIAL, LOCKED</c> (type-List#Enum), and
+    /// <see cref="GedcomRecord.RestrictionNotice"/> holds one value, so it gets the first, and a list is kept as read
+    /// for the 7.0 writer. A value that isn't a restriction marks the record confidential, to protect privacy.
+    /// </summary>
+    /// <param name="record">The record the RESN is under.</param>
+    private void ReadRestrictionNotice(GedcomRecord record)
+    {
+        if (lineValueType != GedcomLineValueType.DataType)
+        {
+            return;
+        }
+
+        var items = lineValue.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+        try
+        {
+            var restrictions = items.Select(item => EnumHelper.Parse<GedcomRestrictionNotice>(item, true)).ToList();
+            record.RestrictionNotice = restrictions[0];
+
+            if (restrictions.Count > 1)
+            {
+                record.KeepRestrictionNoticeList(lineValue);
+            }
+        }
+        catch
+        {
+            Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a restriction notice the specification allows, so the record was marked confidential.");
+            record.RestrictionNotice = GedcomRestrictionNotice.Confidential;
+        }
+    }
+
+    /// <summary>
+    /// Keeps a record's second and later REFN, with the TYPE under it, as a custom tag, because the record has a
+    /// property for only one. GEDCOM 5.5.1 and 7.0 both allow a record any number of them (REFN {0:M}).
+    /// </summary>
+    /// <param name="current">The record the line belongs to, after the stack has been popped to its level.</param>
+    /// <returns>True if the line was kept, so the record's reader should leave it alone.</returns>
+    private bool KeepFurtherUserReference(GedcomRecord current)
+    {
+        var isFurtherReference = tag == "REFN" && current != null && customTagParents.Count == 0
+            && level == current.ParsingLevel + 1 && !string.IsNullOrEmpty(current.UserReferenceNumber);
+
+        if (isFurtherReference)
+        {
+            KeepGedcom7Structure(current, current.CustomTags, isGedcom7Only: false);
+        }
+
+        return isFurtherReference;
+    }
+
+    /// <summary>
+    /// Keeps a source citation's second and later TEXT under its DATA, with the lines under it, because
+    /// <see cref="GedcomSourceCitation.Text"/> holds one. GEDCOM 5.5.1 and 7.0 both allow any number of them
+    /// (TEXT_FROM_SOURCE {0:M}).
+    /// </summary>
+    /// <param name="current">The record the line belongs to, after the stack has been popped to its level.</param>
+    /// <returns>True if the line was kept, so the citation's reader should leave it alone.</returns>
+    private bool KeepFurtherCitationText(GedcomRecord current)
+    {
+        if (tag != "TEXT" || current is not GedcomSourceCitation { ParsedText: not null } citation
+            || customTagParents.Count > 0 || level != citation.ParsingLevel + 2 || parseState.PreviousTag != "DATA")
+        {
+            return false;
+        }
+
+        KeepGedcom7Structure(current, citation.FurtherTexts, isGedcom7Only: false);
         return true;
     }
 
     /// <summary>
-    /// Reads a GEDCOM 7.0 file's UID on a record other than a person, which reads its own, onto the record.
+    /// Reads a GEDCOM 7.0 file's UID on a record other than a person, which reads its own, or on an event, onto the
+    /// record or event.
     /// </summary>
     /// <param name="current">The record the line belongs to, after the stack has been popped to its level.</param>
     /// <returns>True if the line was read, so the record's reader should leave it alone.</returns>
@@ -5810,7 +6029,7 @@ public class GedcomRecordReader
     {
         var isRecordUid = Parser.IsGedcom7 && tag == "UID" && customTagParents.Count == 0
             && current is (GedcomFamilyRecord or GedcomMultimediaRecord or GedcomRepositoryRecord or GedcomNoteRecord
-                or GedcomSourceRecord or GedcomSubmitterRecord)
+                or GedcomSourceRecord or GedcomSubmitterRecord or GedcomEvent)
             && level == current.ParsingLevel + 1 && lineValueType == GedcomLineValueType.DataType;
 
         if (isRecordUid)
@@ -5843,7 +6062,8 @@ public class GedcomRecordReader
 
         line.IsGedcom7Only |= tag == "PHRASE"
             || (tag == "TIME" && parentTag == "DATE")
-            || (tag is "TRAN" or "MIME" or "LANG" && parentTag == "NOTE");
+            || (tag is "TRAN" or "MIME" or "LANG" && parentTag == "NOTE")
+            || (tag is "MIME" or "LANG" && parentTag == "TEXT");
 
         // 7.0 renamed two ordinance statuses (migration guide, LDS ordinance status).
         if (tag == "STAT" && parentTag is "BAPL" or "CONL" or "ENDL" or "INIL" or "SLGC")
@@ -5890,6 +6110,14 @@ public class GedcomRecordReader
     private bool IsVoidPointer()
     {
         return Parser.IsGedcom7 && lineValueType == GedcomLineValueType.PointerType && lineValue == GedcomParser.VoidXref;
+    }
+
+    // Whether the line is a custom tag directly under a source's DATA.EVEN, the one read last.
+    private bool IsCustomTagUnderRecordedEvents(GedcomSourceRecord source)
+    {
+        return Parser.Tag.StartsWith('_') && level == source.ParsingLevel + GedcomSourceRecord.DataEventLineDepth
+            && parseState.ParentTag(level) == "EVEN" && parseState.ParentTag(level - 1) == "DATA"
+            && source.EventsRecorded.Count > 0;
     }
 
     private bool IsCustomTagToKeep(GedcomRecord current)

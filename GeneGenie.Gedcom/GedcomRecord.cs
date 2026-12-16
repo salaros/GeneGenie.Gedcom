@@ -15,6 +15,9 @@ public abstract class GedcomRecord
 {
     private GedcomRestrictionNotice restrictionNotice;
 
+    // A RESN list as read, such as "CONFIDENTIAL, LOCKED", and the RestrictionNotice it was read as.
+    private (string Text, GedcomRestrictionNotice ReadAs)? restrictionNoticeList;
+
     /// <summary>
     /// The level.
     /// </summary>
@@ -787,20 +790,26 @@ public abstract class GedcomRecord
 
         if (notes != null)
         {
-            foreach (string noteID in Notes)
+            foreach (var (position, noteID) in Notes.Index())
             {
+                OutputVoidPointersAt(sw, "NOTE", position, Level + 1);
                 sw.Write(Environment.NewLine);
                 sw.Write("{0} NOTE @{1}@", NoteLevel, noteID);
             }
         }
 
+        OutputVoidPointersAfter(sw, "NOTE", notes?.Count ?? 0, Level + 1);
+
         if (sources != null)
         {
-            foreach (GedcomSourceCitation citation in Sources)
+            foreach (var (position, citation) in Sources.Index())
             {
+                OutputVoidPointersAt(sw, "SOUR", position, Level + 1);
                 citation.Output(sw);
             }
         }
+
+        OutputVoidPointersAfter(sw, "SOUR", sources?.Count ?? 0, Level + 1);
 
         if (multimedia != null)
         {
@@ -813,8 +822,9 @@ public abstract class GedcomRecord
             // record keep their own details.
             var unwritten = multimediaLinks?.ToList() ?? [];
 
-            foreach (string multimediaID in Multimedia)
+            foreach (var (position, multimediaID) in Multimedia.Index())
             {
+                OutputVoidPointersAt(sw, "OBJE", position, Level + 1);
                 sw.Write(Environment.NewLine);
                 sw.Write("{0} OBJE @{1}@", levelPlusOne, multimediaID);
 
@@ -827,6 +837,8 @@ public abstract class GedcomRecord
                 }
             }
         }
+
+        OutputVoidPointersAfter(sw, "OBJE", multimedia?.Count ?? 0, Level + 1);
 
         if (!string.IsNullOrEmpty(UserReferenceNumber))
         {
@@ -892,10 +904,61 @@ public abstract class GedcomRecord
             return;
         }
 
-        foreach (var customTag in customTags)
+        foreach (var customTag in customTags.Where(customTag => customTag.SameTagPosition == null))
         {
             customTag.Output(sw, level);
         }
+    }
+
+    /// <summary>
+    /// Writes the GEDCOM 7.0 void pointers with a tag that were read at a position among the record's values with
+    /// that tag, such as a <c>CHIL @VOID@</c> read after the first child, which goes before the second. The record
+    /// calls it before writing each value, and <see cref="OutputVoidPointersAfter"/> after the last.
+    /// </summary>
+    /// <param name="sw">The writer to output to.</param>
+    /// <param name="tag">The values' tag, such as CHIL.</param>
+    /// <param name="position">The number of values with the tag written so far.</param>
+    /// <param name="level">The level to write the pointers at.</param>
+    internal void OutputVoidPointersAt(TextWriter sw, string tag, int position, int level)
+    {
+        OutputVoidPointers(sw, tag, level, readPosition => readPosition == position);
+    }
+
+    /// <summary>
+    /// Writes the GEDCOM 7.0 void pointers with a tag that were read after as many of the record's values with that
+    /// tag as it has now, or more, so they follow the last value, even when values have been removed since.
+    /// </summary>
+    /// <param name="sw">The writer to output to.</param>
+    /// <param name="tag">The values' tag, such as CHIL.</param>
+    /// <param name="count">The number of values with the tag written.</param>
+    /// <param name="level">The level to write the pointers at.</param>
+    internal void OutputVoidPointersAfter(TextWriter sw, string tag, int count, int level)
+    {
+        OutputVoidPointers(sw, tag, level, readPosition => readPosition >= count);
+    }
+
+    /// <summary>
+    /// Keeps a RESN list as read, such as <c>CONFIDENTIAL, LOCKED</c>, which GEDCOM 7.0 allows. Call it after
+    /// setting <see cref="RestrictionNotice"/> to the value the list is read as.
+    /// </summary>
+    /// <param name="text">The RESN payload as read.</param>
+    internal void KeepRestrictionNoticeList(string text)
+    {
+        restrictionNoticeList = (text, RestrictionNotice);
+    }
+
+    /// <summary>
+    /// Gets the RESN list kept by <see cref="KeepRestrictionNoticeList"/>, for the GEDCOM 7.0 writer to write while
+    /// <see cref="RestrictionNotice"/> is unchanged. GEDCOM 5.5.1's RESN holds one value.
+    /// </summary>
+    /// <param name="sw">The writer that writes the RESN.</param>
+    /// <returns>The list as read, or null when the writer writes <see cref="RestrictionNotice"/>.</returns>
+    internal string RestrictionNoticeList(TextWriter sw)
+    {
+        var isWritten = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true }
+            && restrictionNoticeList is { } list && list.ReadAs == RestrictionNotice;
+
+        return isWritten ? restrictionNoticeList.Value.Text : null;
     }
 
     /// <summary>
@@ -947,8 +1010,30 @@ public abstract class GedcomRecord
         }
     }
 
-    // The lines kept under a value, or null if there are none or the value has changed since they were read.
-    private List<GedcomCustomTag> KeptLinesUnder(string name, object value)
+    // Writes the custom tags with a tag whose position among the record's values with that tag passes the test.
+    private void OutputVoidPointers(TextWriter sw, string tag, int level, Func<int, bool> isAtPosition)
+    {
+        if (customTags == null)
+        {
+            return;
+        }
+
+        var voidPointers = customTags.Where(customTag => customTag.Tag == tag
+            && customTag.SameTagPosition is int position && isAtPosition(position));
+
+        foreach (var customTag in voidPointers)
+        {
+            customTag.Output(sw, level);
+        }
+    }
+
+    /// <summary>
+    /// Gets the lines kept under a value without starting a list for it, as <see cref="Gedcom7LinesUnder"/> does.
+    /// </summary>
+    /// <param name="name">Names the value, as the reader named it.</param>
+    /// <param name="value">The value as it is now.</param>
+    /// <returns>The lines, or null if there are none or the value has changed since they were read.</returns>
+    internal List<GedcomCustomTag> KeptLinesUnder(string name, object value)
     {
         if (gedcom7LinesUnderValues == null || !gedcom7LinesUnderValues.TryGetValue(name, out var kept) || !Equals(kept.Value, value))
         {

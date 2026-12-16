@@ -1454,7 +1454,7 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             tw.Write(Environment.NewLine);
             tw.Write(levelPlusOne);
             tw.Write(" RESN ");
-            tw.Write(RestrictionNotice.ToString().ToLower());
+            tw.Write(RestrictionNoticeList(tw) ?? RestrictionNotice.ToString().ToLower());
         }
 
         foreach (GedcomIndividualEvent individualEvent in events)
@@ -1470,8 +1470,9 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             }
         }
 
-        foreach (GedcomFamilyLink link in childIn)
+        foreach (var (position, link) in childIn.Index())
         {
+            OutputVoidPointersAt(tw, "FAMC", position, Level + 1);
             tw.Write(Environment.NewLine);
             tw.Write(levelPlusOne);
             tw.Write(" FAMC ");
@@ -1514,9 +1515,17 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             link.OutputCustomTags(tw, Level + 2);
         }
 
+        OutputVoidPointersAfter(tw, "FAMC", childIn.Count, Level + 1);
+
         GedcomFamilyLink prefSpouse = SpouseIn.FirstOrDefault(s => s.PreferedSpouse == true);
+
+        // The FAMS lines written so far, so a void pointer goes back among them where it was read.
+        var spousePosition = 0;
+
         if (prefSpouse != null)
         {
+            OutputVoidPointersAt(tw, "FAMS", spousePosition, Level + 1);
+            spousePosition++;
             tw.Write(Environment.NewLine);
             tw.Write(levelPlusOne);
             tw.Write(" FAMS ");
@@ -1530,6 +1539,8 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
         {
             if (link != prefSpouse)
             {
+                OutputVoidPointersAt(tw, "FAMS", spousePosition, Level + 1);
+                spousePosition++;
                 tw.Write(Environment.NewLine);
                 tw.Write(levelPlusOne);
                 tw.Write(" FAMS ");
@@ -1540,10 +1551,13 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             }
         }
 
+        OutputVoidPointersAfter(tw, "FAMS", spousePosition, Level + 1);
+
         if (submitterRecords != null)
         {
-            foreach (string submitter in SubmitterRecords)
+            foreach (var (position, submitter) in SubmitterRecords.Index())
             {
+                OutputVoidPointersAt(tw, "SUBM", position, Level + 1);
                 tw.Write(Environment.NewLine);
                 tw.Write(levelPlusOne);
                 tw.Write(" SUBM ");
@@ -1553,28 +1567,40 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             }
         }
 
-        foreach (GedcomAssociation association in Associations)
+        OutputVoidPointersAfter(tw, "SUBM", submitterRecords?.Count ?? 0, Level + 1);
+
+        foreach (var (position, association) in Associations.Index())
         {
+            OutputVoidPointersAt(tw, "ASSO", position, Level + 1);
             association.Output(tw);
         }
 
+        OutputVoidPointersAfter(tw, "ASSO", Associations.Count, Level + 1);
+
         if (alia != null)
         {
-            foreach (string aliaValue in Alia)
+            foreach (var (position, aliaValue) in Alia.Index())
             {
+                OutputVoidPointersAt(tw, "ALIA", position, Level + 1);
                 tw.Write(Environment.NewLine);
                 tw.Write(levelPlusOne);
                 tw.Write(" ALIA ");
                 tw.Write("@");
                 tw.Write(aliaValue);
                 tw.Write("@");
+
+                // Each alias's kept lines are named by the alias, so they stay with it when others are removed.
+                OutputGedcom7LinesUnder(tw, $"ALIA {aliaValue}", aliaValue, Level + 2);
             }
         }
 
+        OutputVoidPointersAfter(tw, "ALIA", alia?.Count ?? 0, Level + 1);
+
         if (anci != null)
         {
-            foreach (string anciValue in Anci)
+            foreach (var (position, anciValue) in Anci.Index())
             {
+                OutputVoidPointersAt(tw, "ANCI", position, Level + 1);
                 tw.Write(Environment.NewLine);
                 tw.Write(levelPlusOne);
                 tw.Write(" ANCI ");
@@ -1584,10 +1610,13 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             }
         }
 
+        OutputVoidPointersAfter(tw, "ANCI", anci?.Count ?? 0, Level + 1);
+
         if (desi != null)
         {
-            foreach (string desiValue in Desi)
+            foreach (var (position, desiValue) in Desi.Index())
             {
+                OutputVoidPointersAt(tw, "DESI", position, Level + 1);
                 tw.Write(Environment.NewLine);
                 tw.Write(levelPlusOne);
                 tw.Write(" DESI ");
@@ -1596,6 +1625,8 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                 tw.Write("@");
             }
         }
+
+        OutputVoidPointersAfter(tw, "DESI", desi?.Count ?? 0, Level + 1);
 
         if (!string.IsNullOrEmpty(PermanentRecordFileNumber))
         {

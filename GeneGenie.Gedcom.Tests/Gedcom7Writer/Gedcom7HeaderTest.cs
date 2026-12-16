@@ -208,6 +208,72 @@ public sealed class Gedcom7HeaderTest : IDisposable
     }
 
     /// <summary>
+    /// HEAD.NOTE is a NOTE_STRUCTURE in 7.0, so it can cite a source, as the official maximal70.ged's does, and the
+    /// citation stays under the note.
+    /// </summary>
+    [Fact]
+    public void Note_keeps_its_source_citation()
+    {
+        string[] note = ["1 NOTE About this file", "2 SOUR @S1@", "3 PAGE 1"];
+
+        var lines = Gedcom7Output.FromGedcom7(files, note, "0 @S1@ SOUR", "1 TITL Title");
+
+        Assert.Equal(note, Gedcom7Output.Structure(lines, "1 NOTE About this file"));
+    }
+
+    /// <summary>
+    /// The header's NOTE keeps its MIME, LANG and TRAN, as maximal70.ged's does beside its citations.
+    /// </summary>
+    [Fact]
+    public void Note_keeps_its_media_type_language_and_translation_beside_a_citation()
+    {
+        string[] note = ["1 NOTE About this file", "2 SOUR @S1@", "2 MIME text/plain", "2 LANG en-US", "2 TRAN A propos de ce fichier", "3 LANG fr"];
+
+        var lines = Gedcom7Output.FromGedcom7(files, note, "0 @S1@ SOUR", "1 TITL Title");
+
+        Assert.Equal(note, Gedcom7Output.Structure(lines, "1 NOTE About this file"));
+    }
+
+    /// <summary>
+    /// HEAD.DEST names the product the file was written for, and a file read and saved keeps it, as maximal70.ged's.
+    /// </summary>
+    [Fact]
+    public void Destination_is_written()
+    {
+        var lines = Gedcom7Output.FromGedcom7(files, ["1 DEST https://gedcom.io/"]);
+
+        Assert.Contains("1 DEST https://gedcom.io/", lines);
+    }
+
+    /// <summary>
+    /// HEAD.PLAC.FORM is the default list of jurisdictions for the file's places, which a place with no FORM of its
+    /// own follows, so it is kept, as maximal70.ged's.
+    /// </summary>
+    [Fact]
+    public void Place_form_is_written()
+    {
+        string[] place = ["1 PLAC", "2 FORM City, County, State, Country"];
+
+        var lines = Gedcom7Output.FromGedcom7(files, place);
+
+        Assert.Equal(place, Gedcom7Output.Structure(lines, "1 PLAC"));
+    }
+
+    /// <summary>
+    /// 7.0 allows an extension structure in the header as anywhere else, and a file read and saved keeps it, with
+    /// the lines under it.
+    /// </summary>
+    [Fact]
+    public void Extension_structure_is_written()
+    {
+        string[] extension = ["1 _HME Home", "2 _KIND page"];
+
+        var lines = Gedcom7Output.FromGedcom7(files, extension);
+
+        Assert.Equal(extension, Gedcom7Output.Structure(lines, "1 _HME Home"));
+    }
+
+    /// <summary>
     /// A 7.0 file's SCHMA gives the URI that defines each extension tag, and the tag means nothing without it.
     /// </summary>
     [Fact]
@@ -219,14 +285,28 @@ public sealed class Gedcom7HeaderTest : IDisposable
     }
 
     /// <summary>
-    /// SCHMA documents the extension tags the file uses, so a definition for a tag that isn't written is left out.
+    /// 7.0 lets SCHMA define a tag the file doesn't use, as the official extensions.ged does, and a file read and saved
+    /// must hold what it held, so every definition read is written back.
     /// </summary>
     [Fact]
-    public void Schema_leaves_out_a_tag_the_output_does_not_use()
+    public void Schema_keeps_a_tag_the_output_does_not_use()
     {
-        var lines = Gedcom7Output.FromGedcom7(files, ["1 SCHMA", SkypeIdDefinition, JabberIdDefinition], "0 @I1@ INDI", "1 _SKYPEID example.person");
+        string[] schema = ["1 SCHMA", SkypeIdDefinition, JabberIdDefinition];
 
-        Assert.DoesNotContain(JabberIdDefinition, lines);
+        var lines = Gedcom7Output.FromGedcom7(files, schema, "0 @I1@ INDI", "1 _SKYPEID example.person");
+
+        Assert.Equal(schema, Gedcom7Output.Structure(lines, "1 SCHMA"));
+    }
+
+    /// <summary>
+    /// A SCHMA that defines only tags the file doesn't use, as in the official lang.ged, is still written back.
+    /// </summary>
+    [Fact]
+    public void Schema_whose_only_tag_is_unused_is_written()
+    {
+        var lines = Gedcom7Output.FromGedcom7(files, ["1 SCHMA", JabberIdDefinition], "0 @I1@ INDI");
+
+        Assert.Equal(["1 SCHMA", JabberIdDefinition], Gedcom7Output.Structure(lines, "1 SCHMA"));
     }
 
     /// <summary>

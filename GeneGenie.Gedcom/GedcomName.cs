@@ -49,6 +49,11 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
     // True while the Name setter derives the pieces from the NAME value.
     private bool derivingPieces;
 
+    // The NAME value as it was read or set, which is written as it is, since the pieces may not hold all of its text,
+    // such as a nickname in quotes or the lack of a surname. Null once calling code changes a piece, so the value
+    // written is then built from the pieces.
+    private string nameAsSet;
+
     private const int PrefixPiece = 1;
     private const int GivenPiece = 2;
     private const int NickPiece = 4;
@@ -94,11 +99,17 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
     }
 
     /// <summary>
-    /// Gets or sets the name.
+    /// Gets or sets the name as a NAME line gives it, with the surname between slashes. Setting it splits it into the
+    /// pieces, such as <see cref="Given"/> and <see cref="Surname"/>; getting it builds it from them.
     /// </summary>
     /// <value>
-    /// The name.
+    /// The name built from its pieces.
     /// </value>
+    /// <remarks>
+    /// A NAME value can hold text the pieces don't, such as a nickname in quotes, or no slashes when there is no
+    /// surname. So the NAME line is written with the value as it was read or set, until a piece is changed in code;
+    /// it is then written with the value built from the pieces.
+    /// </remarks>
     public string Name
     {
         get
@@ -200,12 +211,8 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
                         }
 
                         // TODO: anything after surname is suffix, again not right
-                        // but works for now
+                        // but works for now. The surname's length already counts its prefix.
                         int offset = surnameStartPos + 1 + surnameLength + 1;
-                        if (!string.IsNullOrEmpty(surnamePrefix))
-                        {
-                            offset += surnamePrefix.Length + 1;
-                        }
 
                         if (offset < name.Length)
                         {
@@ -222,6 +229,8 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
                     derivingPieces = false;
                 }
             }
+
+            nameAsSet = value;
         }
     }
 
@@ -308,6 +317,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             if (surname != value)
             {
                 surname = value;
+                ForgetNameAsSet();
                 surnameAsNameText = null;
                 surnameSoundex = Util.GenerateSoundex(surname);
                 builtName = null;
@@ -358,6 +368,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             if (prefix != value)
             {
                 prefix = value;
+                ForgetNameAsSet();
                 builtName = null;
                 Changed();
             }
@@ -384,6 +395,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             if (given != value)
             {
                 given = value;
+                ForgetNameAsSet();
                 firstnameSoundex = Util.GenerateSoundex(given);
                 builtName = null;
                 Changed();
@@ -411,6 +423,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             if (surnamePrefix != value)
             {
                 surnamePrefix = value;
+                ForgetNameAsSet();
                 surnameAsNameText = null;
                 builtName = null;
                 Changed();
@@ -438,6 +451,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             if (suffix != value)
             {
                 suffix = value;
+                ForgetNameAsSet();
                 builtName = null;
                 Changed();
             }
@@ -464,6 +478,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             if (value != nick)
             {
                 nick = value;
+                ForgetNameAsSet();
                 Changed();
             }
         }
@@ -518,6 +533,12 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             base.ChangeDate = value;
         }
     }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the reader is setting the pieces a file gives on the lines under the
+    /// NAME, which don't change the NAME value read.
+    /// </summary>
+    internal bool IsReadingPieceLines { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether this is the individuals preferred name.
@@ -759,7 +780,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
         sw.Write(Environment.NewLine);
         sw.Write(Level.ToString());
         sw.Write(" NAME ");
-        sw.Write(Name);
+        sw.Write(string.IsNullOrEmpty(nameAsSet) ? Name : nameAsSet);
 
         string levelPlusOne = null;
         string levelPlusTwo = null;
@@ -776,6 +797,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             sw.Write(" TYPE ");
             string line = Type.Replace("@", "@@");
             sw.Write(line);
+            OutputGedcom7LinesUnder(sw, "TYPE", Type, Level + 2);
         }
 
         // Gedcom 5.5.5 spec says to always output these fields, even if blank. The GEDCOM 7.0 writer migrates
@@ -863,6 +885,16 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
         sw.Write(" " + tagName + " ");
         var line = tagValue.Replace("@", "@@");
         sw.Write(line);
+    }
+
+    // A piece changed by calling code no longer matches the NAME value read or set, so the value is built from the
+    // pieces from then on.
+    private void ForgetNameAsSet()
+    {
+        if (!derivingPieces && !IsReadingPieceLines)
+        {
+            nameAsSet = null;
+        }
     }
 
     // A piece set while the Name setter derives the pieces is derived; one set at any other time, by the reader

@@ -32,4 +32,19 @@ public sealed class GedcomUserReferenceTest : IDisposable
 
         Assert.Contains("2 TYPE user", File.ReadAllLines(output));
     }
+
+    /// <summary>
+    /// GEDCOM 5.5.1 allows a record any number of user reference numbers (REFN {0:M} in INDIVIDUAL_RECORD and the
+    /// other records), so every one read is written back, not only the last.
+    /// </summary>
+    [Fact]
+    public void Every_reference_number_is_written_back()
+    {
+        var reader = GedcomRecordReader.CreateReader(files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", "1 REFN 1", "2 TYPE user", "1 REFN 10", "2 TYPE user")));
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(reader.Database, output);
+
+        Assert.Contains("1 REFN 1", File.ReadAllLines(output));
+    }
 }

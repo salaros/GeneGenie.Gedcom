@@ -32,7 +32,9 @@ internal static class Gedcom551Lines
 
             if (node.Tag == "CONC")
             {
-                open[level - 1].Payload += node.Payload;
+                // A CONC continues the line before it: a CONT at its own level when there is one, else its parent.
+                var continued = open.Count > level && open[level].Tag == "CONT" ? open[level] : open[level - 1];
+                continued.Payload += node.Payload;
                 continue;
             }
 

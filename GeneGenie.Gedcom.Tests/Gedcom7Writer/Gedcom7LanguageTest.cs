@@ -165,6 +165,18 @@ public sealed class Gedcom7LanguageTest : IDisposable
     }
 
     /// <summary>
+    /// 7.0 gives a submitter any number of LANG (SUBM-LANG is {0:M}), where 5.5.1 allowed 3, so a 7.0 file's fourth
+    /// language, as in the official lang.ged, is written back.
+    /// </summary>
+    [Fact]
+    public void Gedcom7_submitter_keeps_every_language()
+    {
+        var lines = Gedcom7Output.FromGedcom7(files, [], "0 @U1@ SUBM", "1 NAME Luther", "1 LANG en", "1 LANG ja", "1 LANG es", "1 LANG fr");
+
+        Assert.Equal(["0 @U1@ SUBM", "1 NAME Luther", "1 LANG en", "1 LANG ja", "1 LANG es", "1 LANG fr"], Gedcom7Output.Structure(lines, "0 @U1@ SUBM"));
+    }
+
+    /// <summary>
     /// A 7.0 LANG is any BCP 47 Language-Tag (RFC 5646 section 2.1), whose case carries no meaning (section 2.1.1):
     /// a tag in upper case, with a script, region or variant, a private-use tag or a grandfathered tag is written
     /// back as it is, not as und.

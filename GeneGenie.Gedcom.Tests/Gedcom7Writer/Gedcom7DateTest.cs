@@ -301,4 +301,37 @@ public sealed class Gedcom7DateTest : IDisposable
 
         Assert.Equal(["1 BIRT", "2 DATE BET 44 BCE AND 1900"], Gedcom7Output.Structure(lines, "1 BIRT"));
     }
+
+    /// <summary>
+    /// GEDCOM 7.0 can name the default calendar, GREGORIAN, in front of a date (grammar.abnf, date), as the official
+    /// date.ged does, and the date is written back as it was read.
+    /// </summary>
+    /// <param name="date">The 7.0 date.</param>
+    [Theory]
+    [InlineData("GREGORIAN 1601")]
+    [InlineData("GREGORIAN 12 AUG 1401")]
+    [InlineData("GREGORIAN OCT 1601 BCE")]
+    public void Gedcom7_gregorian_date_is_written_back(string date)
+    {
+        var lines = Gedcom7Output.FromGedcom7(files, [], "0 @I1@ INDI", "1 BIRT", $"2 DATE {date}");
+
+        Assert.Equal(["1 BIRT", $"2 DATE {date}"], Gedcom7Output.Structure(lines, "1 BIRT"));
+    }
+
+    /// <summary>
+    /// 7.0.18 gives a BET date's two dates no order (grammar.abnf, dateRange), and the official date.ged has
+    /// BET 1950 AND 302, so a 7.0 date is written back in the order it was read. The migration guide's rule that the
+    /// earlier date goes first is for 5.5.1 dates.
+    /// </summary>
+    /// <param name="date">The 7.0 date, its later date first.</param>
+    [Theory]
+    [InlineData("BET 1950 AND 302")]
+    [InlineData("BET 1950 AND 302 BCE")]
+    [InlineData("BET GREGORIAN 1950 AND JULIAN 1 FEB 1918 BCE")]
+    public void Gedcom7_date_between_with_the_later_date_first_is_written_back(string date)
+    {
+        var lines = Gedcom7Output.FromGedcom7(files, [], "0 @I1@ INDI", "1 BIRT", $"2 DATE {date}");
+
+        Assert.Equal(["1 BIRT", $"2 DATE {date}"], Gedcom7Output.Structure(lines, "1 BIRT"));
+    }
 }

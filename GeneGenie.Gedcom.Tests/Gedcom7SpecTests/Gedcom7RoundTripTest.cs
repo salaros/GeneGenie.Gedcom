@@ -164,6 +164,20 @@ public sealed class Gedcom7RoundTripTest : IDisposable
         Assert.DoesNotContain("1 SCHMA", lines);
     }
 
+    /// <summary>
+    /// 5.5.1 allows a submitter 3 LANG (LANGUAGE_PREFERENCE {0:3}), so a 7.0 submitter's first 3 languages are
+    /// written to 5.5.1 and the rest are left out.
+    /// </summary>
+    [Fact]
+    public void Submitter_keeps_its_first_three_languages()
+    {
+        var database = Read("0 @U1@ SUBM", "1 NAME Luther", "1 LANG en", "1 LANG ja", "1 LANG es", "1 LANG fr");
+
+        var lines = Save(database);
+
+        Assert.Equal(["1 LANG en", "1 LANG ja", "1 LANG es"], lines.Where(line => line.StartsWith("1 LANG ", StringComparison.Ordinal)));
+    }
+
     private GedcomDatabase Read(params string[] lines)
     {
         return GedcomRecordReader.CreateReader(files.Write(Gedcom7Files.Gedcom7(lines)), replaceXRefs: false).Database;
