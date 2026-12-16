@@ -9,7 +9,9 @@ namespace GeneGenie.Gedcom.Parser;
 
 /// <summary>
 /// GedcomParser is responsible for parsing GEDCOM files.
-/// This class implements GEDCOM 5.5 grammar rules.
+/// This class implements GEDCOM 5.5 grammar rules. Once the header says
+/// the file is GEDCOM 7.0 (HEAD > GEDC > VERS 7.x), it applies the 7.0 line rules
+/// instead: no limit on levels or xref length, and only a leading @@ is unescaped.
 /// This is probably not the class you want to use unless writing a
 /// validator application.  GedcomRecordReader makes use of this
 /// class for building up a GedcomDatabase.
@@ -31,6 +33,11 @@ public class GedcomParser
 
     private int previousLevel = -1;
     private string previousTag = string.Empty;
+
+    // whether the header said the file is GEDCOM 7.0, and where in the header the parser is
+    private bool isGedcom7;
+    private bool inHeader;
+    private bool inHeaderGedc;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GedcomParser"/> class.
@@ -250,7 +257,8 @@ public class GedcomParser
                     {
                         Level = lvl;
 
-                        if (Level > MaxLevel)
+                        // 7.0 has no level limit
+                        if (!isGedcom7 && Level > MaxLevel)
                         {
                             ErrorState = GedcomErrorState.LevelInvalid;
                             Level = -1;
@@ -310,7 +318,8 @@ public class GedcomParser
                             temp++;
                         }
 
-                        if ((temp - i) > MaxXRefLength)
+                        // 7.0 has no length limit
+                        if (!isGedcom7 && (temp - i) > MaxXRefLength)
                         {
                             ErrorState = GedcomErrorState.XrefIDTooLong;
                         }
@@ -409,7 +418,8 @@ public class GedcomParser
                     break;
 
                 case GedcomState.LineValue:
-                    if (IsPointer(data, temp))
+                    // a value that starts with @@ is text with its leading at sign escaped, not a pointer
+                    if (IsPointer(data, temp) && data[temp + 1] != '@')
                     {
                         // bypass first @
                         i++;
@@ -489,8 +499,19 @@ public class GedcomParser
                                     temp = Math.Min(temp, len);
                                     string dup = data.Substring(i, temp - i);
 
-                                    // unescape @@
-                                    LineValue = dup.Replace("@@", "@");
+                                    // unescape @@: 5.5.1 doubles every at sign, 7.0 only a leading one
+                                    if (!isGedcom7)
+                                    {
+                                        LineValue = dup.Replace("@@", "@");
+                                    }
+                                    else if (dup.StartsWith("@@", StringComparison.Ordinal))
+                                    {
+                                        LineValue = dup.Substring(1);
+                                    }
+                                    else
+                                    {
+                                        LineValue = dup;
+                                    }
 
                                     LineValueType = GedcomLineValueType.DataType;
                                 }
@@ -518,6 +539,7 @@ public class GedcomParser
                         // can't use FoundTag here, may not want to reset
                         previousLevel = Level;
                         previousTag = Tag;
+                        DetectVersion();
 
                         if (TagFound != null)
                         {
@@ -757,6 +779,8 @@ public class GedcomParser
 
     private void FoundTag()
     {
+        DetectVersion();
+
         // end of data + end tag
         TagFound?.Invoke(this, EventArgs.Empty);
 
@@ -765,6 +789,25 @@ public class GedcomParser
 
         // reset states
         ResetParseState(false);
+    }
+
+    // Follows HEAD > GEDC > VERS, the version the file says it is written in. Lines before that one are
+    // read by the 5.5.1 rules, which is harmless as the header comes first and GEDC is near its start.
+    private void DetectVersion()
+    {
+        if (Level == 0)
+        {
+            inHeader = Tag == "HEAD";
+            inHeaderGedc = false;
+        }
+        else if (Level == 1)
+        {
+            inHeaderGedc = inHeader && Tag == "GEDC";
+        }
+        else if (Level == 2 && inHeaderGedc && Tag == "VERS")
+        {
+            isGedcom7 = LineValue.StartsWith("7.", StringComparison.Ordinal);
+        }
     }
 
     private void ResetParseState(bool resetLevel)
@@ -785,6 +828,9 @@ public class GedcomParser
             Level = -1;
             previousLevel = -1;
             previousTag = string.Empty;
+            isGedcom7 = false;
+            inHeader = false;
+            inHeaderGedc = false;
         }
 
         LineValueType = GedcomLineValueType.NoType;

@@ -51,7 +51,7 @@ public class Gedcom7LineGrammarTest
     /// <summary>
     /// 7.0 removed every length limit, so a cross-reference identifier longer than the 22 characters of 5.5.1 is valid.
     /// </summary>
-    [Fact(Skip = Gedcom7Gap.Prefix + "The parser still applies the 5.5.1 limit of 22 characters and reports XrefIDTooLong.")]
+    [Fact]
     public void Xref_longer_than_the_old_limit_is_accepted()
     {
         var parsed = SpecLineParser.Parse("0 @ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@ INDI\n");
@@ -62,7 +62,7 @@ public class Gedcom7LineGrammarTest
     /// <summary>
     /// 7.0 removed the 99 level limit: <c>Level = "0" / nonzero *DIGIT</c> has no upper bound.
     /// </summary>
-    [Fact(Skip = Gedcom7Gap.Prefix + "The parser still applies the 5.5.1 limit of 99 levels and reports LevelInvalid.")]
+    [Fact]
     public void Level_above_ninety_nine_is_accepted()
     {
         var parsed = SpecLineParser.Parse("100 NOTE deep\n");
@@ -109,7 +109,7 @@ public class Gedcom7LineGrammarTest
     /// <c>lineStr = (nonAt / atsign atsign) *nonEOL</c>: a text payload that starts with an at sign has it
     /// doubled in the file, and the payload is the text with the doubling removed.
     /// </summary>
-    [Fact(Skip = Gedcom7Gap.Prefix + "The parser reports LineValueInvalid for a payload that starts with a doubled at sign, and the line is lost.")]
+    [Fact]
     public void Leading_doubled_at_sign_is_read_as_one()
     {
         var parsed = SpecLineParser.Parse("1 NOTE @@me on social media\n");
@@ -132,7 +132,7 @@ public class Gedcom7LineGrammarTest
     /// Only a leading at sign is doubled in 7.0, so two at signs inside the text are two characters. In 5.5.1
     /// the same bytes meant one at sign, which is why this depends on the version in the header.
     /// </summary>
-    [Fact(Skip = Gedcom7Gap.Prefix + "The parser always applies the 5.5.1 rule and reads a doubled at sign inside the text as one.")]
+    [Fact]
     public void Doubled_at_sign_inside_text_stays_doubled()
     {
         var parsed = SpecLineParser.Parse("1 NOTE one @@ two\n");

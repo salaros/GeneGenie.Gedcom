@@ -7,7 +7,8 @@ namespace GeneGenie.Gedcom.Tests.Gedcom7SpecTests;
 
 /// <summary>
 /// Runs text through a <see cref="GedcomParser"/> set up the way <see cref="GedcomRecordReader"/> sets its
-/// own parser up, so the tests see the lines as a file being read would.
+/// own parser up, so the tests see the lines as a file being read would. The parser first reads the header
+/// of a 7.0 file, so it applies the 7.0 rules, and only the lines of the given text are reported.
 /// </summary>
 public sealed class SpecLineParser
 {
@@ -41,6 +42,7 @@ public sealed class SpecLineParser
             IgnoreInvalidDelim = true,
             IgnoreMissingTerms = true,
         };
+        parser.GedcomParse("0 HEAD\n1 GEDC\n2 VERS 7.0\n");
         parser.TagFound += (_, _) => result.lines.Add(new ParsedLine(parser.Level, parser.XrefID, parser.Tag, parser.LineValue, parser.LineValueType));
 
         result.Error = parser.GedcomParse(text);

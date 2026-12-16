@@ -242,7 +242,7 @@ public sealed class Gedcom7ReaderTest : IDisposable
     /// In 7.0 two at signs inside a text payload are two characters; only a leading one is doubled.
     /// The reader must apply that rule to a file whose header says 7.0.
     /// </summary>
-    [Fact(Skip = Gedcom7Gap.Prefix + "The reader always applies the 5.5.1 rule and reads a doubled at sign inside the text as one.")]
+    [Fact]
     public void Doubled_at_sign_inside_text_stays_doubled_in_a_gedcom7_file()
     {
         var path = files.Write(Gedcom7Files.Gedcom7("0 @I1@ INDI", "1 NAME John /Smith/", "2 NPFX one @@ two"));
@@ -250,5 +250,19 @@ public sealed class Gedcom7ReaderTest : IDisposable
         var reader = GedcomRecordReader.CreateReader(path);
 
         Assert.Equal("one @@ two", reader.Database.Individuals.Single().Names.Single().Prefix);
+    }
+
+    /// <summary>
+    /// 7.0 sets no limit on the level of a line, so a structure nested deeper than 5.5.1's 99 levels loads.
+    /// </summary>
+    [Fact]
+    public void Structure_nested_below_level_ninety_nine_loads()
+    {
+        var deepLines = Enumerable.Range(1, 100).Select(level => $"{level} _DEEP");
+        var path = files.Write(Gedcom7Files.Gedcom7(["0 @I1@ INDI", "1 NAME John /Smith/", .. deepLines]));
+
+        var reader = GedcomRecordReader.CreateReader(path);
+
+        Assert.Equal("Smith", reader.Database.Individuals.Single().Names.Single().Surname);
     }
 }
