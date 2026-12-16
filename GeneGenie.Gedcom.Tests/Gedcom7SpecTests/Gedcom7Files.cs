@@ -44,4 +44,17 @@ public static class Gedcom7Files
     {
         return barSeparatedLines.Split('|');
     }
+
+    /// <summary>
+    /// Writes a database as GEDCOM 5.5.1 with <see cref="GedcomRecordWriter"/>.
+    /// </summary>
+    /// <param name="files">Where to keep the temporary file.</param>
+    /// <param name="database">The database to write.</param>
+    /// <returns>Every line of the 5.5.1 file, without the blank lines the writer leaves between records.</returns>
+    public static string[] WriteGedcom551(TempGedcomFiles files, GedcomDatabase database)
+    {
+        var output = files.NewPath();
+        GedcomRecordWriter.OutputGedcom(database, output);
+        return File.ReadAllLines(output).Where(line => line.Length > 0).ToArray();
+    }
 }

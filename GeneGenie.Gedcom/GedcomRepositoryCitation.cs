@@ -238,6 +238,10 @@ public class GedcomRepositoryCitation : GedcomRecord, IEquatable<GedcomRepositor
                     {
                         sw.Write(OtherMediaTypes[otherIndex++]);
                     }
+
+                    // The reader names the lines under each call number's MEDI by the call number, so they stay with it
+                    // when call numbers are added or removed.
+                    OutputGedcom7LinesUnder(sw, $"MEDI {callNumber}", mediaType, Level + 3);
                 }
 
                 i++;

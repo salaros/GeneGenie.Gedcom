@@ -780,7 +780,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
 
         // Gedcom 5.5.5 spec says to always output these fields, even if blank. The GEDCOM 7.0 writer migrates
         // only the pieces that were given, not those derived from the NAME value.
-        var onlyGivenPieces = sw is Parser.GedcomStreamWriter { WritesOnlyGivenNamePieces: true };
+        var onlyGivenPieces = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
         OutputNamePart(sw, "NPFX", Prefix, Level + 1, onlyGivenPieces, PrefixPiece);
         OutputNamePart(sw, "GIVN", Given, Level + 1, onlyGivenPieces, GivenPiece);
         OutputNamePart(sw, "NICK", Nick, Level + 1, onlyGivenPieces, NickPiece);

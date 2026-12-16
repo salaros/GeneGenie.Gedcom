@@ -31,6 +31,7 @@ internal static partial class Gedcom7Migration
         ["Neighbor"] = "NGHBR",
         ["Neighbour"] = "NGHBR",
         ["OFFICIATOR"] = "OFFICIATOR",
+        ["OTHER"] = "OTHER",
         ["PARENT"] = "PARENT",
         ["SPOU"] = "SPOU",
         ["Spouse"] = "SPOU",
@@ -147,6 +148,17 @@ internal static partial class Gedcom7Migration
             if (child.Tag == "DATE")
             {
                 MigrateDate(child);
+            }
+
+            // 7.0 renamed two ordinance statuses (migration guide, LDS ordinance status).
+            if (node.Tag is "BAPL" or "CONL" or "ENDL" or "INIL" or "SLGC" or "SLGS" && child.Tag == "STAT")
+            {
+                child.Payload = child.Payload.Trim().ToUpperInvariant() switch
+                {
+                    "PRE-1970" => "PRE_1970",
+                    "DNS/CAN" => "DNS_CAN",
+                    _ => child.Payload,
+                };
             }
 
             if (IsEnumeration(node.Tag, child.Tag))
@@ -288,9 +300,24 @@ internal static partial class Gedcom7Migration
     private static void MigrateDate(Gedcom7Node date)
     {
         var written = date.Payload;
+
+        // GEDCOM 7.0 moved a date phrase, written in brackets in 5.5.1, to a PHRASE line under the date, and has
+        // no INT: INT 1 JAN 1900 (New year's day) is 1 JAN 1900 with a phrase, and (Unknown) an empty date.
+        var interpreted = InterpretedDate().Match(written);
+        var phrase = interpreted.Success ? interpreted.Groups["phrase"].Value : null;
+
+        if (interpreted.Success)
+        {
+            written = interpreted.Groups["calendar"].Value + interpreted.Groups["date"].Value;
+        }
+
         date.Payload = CalendarKeywords(LaterOfDualYears(EarliestFirst(written)));
 
-        if (DualYear().IsMatch(written))
+        if (phrase != null)
+        {
+            date.Children.Insert(0, new Gedcom7Node("PHRASE", phrase));
+        }
+        else if (DualYear().IsMatch(written))
         {
             date.Children.Insert(0, new Gedcom7Node("PHRASE", written));
         }
@@ -330,6 +357,9 @@ internal static partial class Gedcom7Migration
 
     [GeneratedRegex(@"\b(\d{3,4})/(\d{1,2})\b")]
     private static partial Regex DualYear();
+
+    [GeneratedRegex(@"^(?:(?<calendar>@#D[^@]+@ )?INT (?<date>.+?) )?\((?<phrase>.*)\)$")]
+    private static partial Regex InterpretedDate();
 
     private static string CalendarKeywords(string date)
     {

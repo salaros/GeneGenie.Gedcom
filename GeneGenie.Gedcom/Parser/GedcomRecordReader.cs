@@ -41,6 +41,13 @@ public class GedcomRecordReader
     // The record the custom tag being kept belongs to.
     private GedcomRecord customTagOwner;
 
+    // Whether the line being kept is a GEDCOM 7.0 file's standard structure, not a custom tag, so the lines
+    // under it that only 7.0 has, such as a PHRASE, can be left out of 5.5.1 output.
+    private bool isKeepingGedcom7Structure;
+
+    // The GEDCOM 7.0 structure being kept, with its level, so a line under it can change how it is written.
+    private (GedcomCustomTag Structure, int Level) keptGedcom7Structure;
+
     // The ids in the file that records of more than one kind use, each with the tags of those records in
     // the order they first appear (issues #180 and #181). Empty for a valid file.
     private Dictionary<string, List<string>> sharedXrefs = [];
@@ -603,7 +610,7 @@ public class GedcomRecordReader
         // pop previous levels from the stack
         current = PopStack(level);
 
-        var isUnderKeptCustomTag = KeepCustomTagLine(current);
+        var isUnderKeptCustomTag = KeepCustomTagLine(current) || KeepGedcom7Line(current) || ReadGedcom7UniqueId(current);
 
         // A PHRASE only belongs to the DATE directly above it, not to a DATE the library doesn't read.
         if (lastDateLine.Date != null && level <= lastDateLine.Level)
@@ -613,10 +620,18 @@ public class GedcomRecordReader
 
         if (tag == "PHRASE" && parseState.PreviousTag == "DATE" && lastDateLine.Date != null && level == lastDateLine.Level + 1)
         {
-            // GEDCOM 7 gives a date's wording in a PHRASE under it (issue #118).
-            if (lineValueType == GedcomLineValueType.DataType)
+            // GEDCOM 7 gives a date's wording in a PHRASE under it (issue #118). A date such as BEF 1900 can't
+            // hold it, so a 7.0 file's PHRASE is then kept as read, to be written back to 7.0.
+            var isHeld = lineValueType == GedcomLineValueType.DataType && lastDateLine.Date.AddPhrase(lineValue);
+
+            if (Parser.IsGedcom7)
             {
-                lastDateLine.Date.AddPhrase(lineValue);
+                if (!isHeld && customTagParents.Count == 0)
+                {
+                    KeepGedcom7Structure(current, lastDateLine.Date.Gedcom7LinesUnder("DATE", lastDateLine.Date.Period), isGedcom7Only: true);
+                }
+
+                isUnderKeptCustomTag = true;
             }
         }
 
@@ -624,7 +639,15 @@ public class GedcomRecordReader
         {
             if (level == 0 && string.IsNullOrEmpty(xrefId) && IsRecordTag(tag))
             {
-                Warn(GedcomReaderWarningCode.RecordWithoutXref, $"This {tag} record has no id, so nothing can point to it, and it wasn't read.");
+                if (Parser.IsGedcom7)
+                {
+                    // 7.0 lets a record that nothing points to leave out its id, so it is given a new one.
+                    xrefId = Database.GenerateXref(XrefPrefix(tag));
+                }
+                else
+                {
+                    Warn(GedcomReaderWarningCode.RecordWithoutXref, $"This {tag} record has no id, so nothing can point to it, and it wasn't read.");
+                }
             }
 
             switch (tag)
@@ -1885,6 +1908,30 @@ public class GedcomRecordReader
                     parseState.Records.Push(familyEvent);
 
                     break;
+                case "FACT" when Parser.IsGedcom7:
+
+                    // A 7.0 family attribute, read like an individual's FACT.
+                    familyEvent = familyRecord.AddNewEvent(GedcomEventType.GenericFact);
+
+                    if (lineValueType == GedcomLineValueType.DataType)
+                    {
+                        familyEvent.EventName = lineValue;
+                    }
+
+                    parseState.Records.Push(familyEvent);
+
+                    break;
+                case "ASSO" when Parser.IsGedcom7 && lineValueType == GedcomLineValueType.PointerType:
+                    GedcomAssociation association = new GedcomAssociation();
+                    association.Level = level;
+                    association.Individual = lineValue;
+
+                    AddReference(lineValue);
+
+                    familyRecord.Associations.Add(association);
+                    parseState.Records.Push(association);
+
+                    break;
 
                 case "HUSB":
                     if (lineValueType == GedcomLineValueType.PointerType)
@@ -2238,6 +2285,11 @@ public class GedcomRecordReader
                             // non standard
                             case "U":
                                 individualRecord.Sex = GedcomSex.Undetermined;
+                                break;
+
+                            // GEDCOM 7.0 added X for an intersex person.
+                            case "X" when Parser.IsGedcom7:
+                                individualRecord.Sex = GedcomSex.Intersex;
                                 break;
                         }
                     }
@@ -4996,16 +5048,29 @@ public class GedcomRecordReader
                 case "PEDI":
                     if (lineValueType == GedcomLineValueType.DataType)
                     {
+                        PedigreeLinkageType? pedigree;
+
                         try
                         {
-                            childOf.Pedigree = EnumHelper.Parse<PedigreeLinkageType>(lineValue, true);
+                            pedigree = EnumHelper.Parse<PedigreeLinkageType>(lineValue, true);
                         }
                         catch
                         {
-                            Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a pedigree linkage type the specification allows, so it was read as unknown.");
-
-                            childOf.Pedigree = PedigreeLinkageType.Unknown;
+                            pedigree = null;
                         }
+
+                        // GEDCOM 7.0 added OTHER, which 5.5.1 doesn't allow.
+                        if (pedigree == PedigreeLinkageType.Other && !Parser.IsGedcom7)
+                        {
+                            pedigree = null;
+                        }
+
+                        if (pedigree == null)
+                        {
+                            Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a pedigree linkage type the specification allows, so it was read as unknown.");
+                        }
+
+                        childOf.Pedigree = pedigree ?? PedigreeLinkageType.Unknown;
                     }
 
                     break;
@@ -5048,6 +5113,9 @@ public class GedcomRecordReader
             switch (tag)
             {
                 case "RELA":
+                case "ROLE" when Parser.IsGedcom7:
+                    // 7.0's ROLE replaces 5.5.1's RELA, so it is written back as RELA, which the 7.0 writer
+                    // migrates to ROLE.
                     if (lineValueType == GedcomLineValueType.DataType)
                     {
                         association.Description = lineValue;
@@ -5060,6 +5128,15 @@ public class GedcomRecordReader
                 case "SOUR":
                     AddSourceCitation(association);
                     break;
+            }
+        }
+        else if (Parser.IsGedcom7 && level == association.ParsingLevel + 2 && tag == "PHRASE" && parseState.PreviousTag == "ROLE")
+        {
+            // ROLE OTHER names its role in the PHRASE, which is then the description, as 5.5.1's RELA was.
+            // A PHRASE under any other role is kept by KeepGedcom7Line.
+            if (lineValueType == GedcomLineValueType.DataType)
+            {
+                association.Description = lineValue;
             }
         }
         else
@@ -5600,6 +5677,12 @@ public class GedcomRecordReader
         if (customTagParents.Count > 0)
         {
             var child = NewCustomTag();
+
+            if (isKeepingGedcom7Structure)
+            {
+                KeepGedcom7LineUnderStructure(child);
+            }
+
             customTagParents.Peek().Children.Add(child);
             customTagParents.Push((level, child.Children));
             return current == customTagOwner;
@@ -5614,14 +5697,151 @@ public class GedcomRecordReader
         current.CustomTags.Add(customTag);
         customTagParents.Push((level, customTag.Children));
         customTagOwner = current;
+        isKeepingGedcom7Structure = false;
         return false;
+    }
+
+    /// <summary>
+    /// Keeps a GEDCOM 7.0 file's standard structure that the library has no property for, such as EXID or a
+    /// PHRASE, with every line under it, so it is written back. Lines under it are then kept by
+    /// <see cref="KeepCustomTagLine"/>.
+    /// </summary>
+    /// <param name="current">The record the line belongs to, after the stack has been popped to its level.</param>
+    /// <returns>True if the line was kept, so the record's reader should leave it alone.</returns>
+    private bool KeepGedcom7Line(GedcomRecord current)
+    {
+        if (!Parser.IsGedcom7 || current == null || customTagParents.Count > 0)
+        {
+            return false;
+        }
+
+        var depth = level - current.ParsingLevel;
+        var parentTag = parseState.PreviousTag;
+        var isEmpty = string.IsNullOrEmpty(lineValue) || lineValueType == GedcomLineValueType.NoType;
+
+        // Where the line is kept, and whether only GEDCOM 7.0 has it there. A line under a value the library has a
+        // property for, such as a PHRASE under a family's HUSB pointer, is kept with the value as read, so it is
+        // written only while the value is unchanged.
+        (List<GedcomCustomTag> Lines, bool IsGedcom7Only) keep = (current, depth, tag) switch
+        {
+            // A pointer to nothing, such as FAMC @VOID@, makes no link, but is written back with the lines under it.
+            (not GedcomHeader, 1, _) when IsVoidPointer() => (current.CustomTags, true),
+            (GedcomIndividualRecord, 1, "BAPL" or "CONL" or "ENDL" or "SLGC") => (current.CustomTags, false),
+            (GedcomIndividualRecord, 1, "INIL") => (current.CustomTags, true),
+            (GedcomIndividualRecord or GedcomFamilyRecord, 1, "NO") => (current.CustomTags, true),
+            (GedcomIndividualRecord or GedcomFamilyRecord or GedcomMultimediaRecord or GedcomNoteRecord
+                or GedcomRepositoryRecord or GedcomSourceRecord or GedcomSubmitterRecord, 1, "EXID" or "CREA") => (current.CustomTags, true),
+            (GedcomPlace, 1, "EXID") => (current.CustomTags, true),
+            (GedcomNoteRecord, 1, "TRAN" or "MIME" or "LANG") => (current.CustomTags, true),
+            (GedcomFamilyRecord family, 2, "HUSB" or "WIFE") when parentTag == "NCHI"
+                => (current.Gedcom7LinesUnder("NCHI", family.NumberOfChildren), true),
+            (GedcomFamilyRecord family, 2, "PHRASE") when parentTag is "HUSB" or "WIFE"
+                => (current.Gedcom7LinesUnder(parentTag, parentTag == "HUSB" ? family.Husband : family.Wife), true),
+            (GedcomFamilyRecord family, 2, "PHRASE") when parentTag == "CHIL" && family.Children.Count > 0
+                => (current.Gedcom7LinesUnder($"CHIL {family.Children[^1]}", family.Children[^1]), true),
+            (GedcomFamilyLink link, 2, "PHRASE") when parentTag is "PEDI" or "STAT"
+                => (current.Gedcom7LinesUnder(parentTag, parentTag == "PEDI" ? link.Pedigree : link.Status), true),
+            (GedcomRepositoryCitation citation, 3, "PHRASE") when parentTag == "MEDI" && citation.CallNumbers.Count > 0
+                => (current.Gedcom7LinesUnder($"MEDI {citation.CallNumbers[^1]}", citation.MediaTypes[^1]), true),
+            (GedcomIndividualEvent individualEvent, 2, "PHRASE") when parentTag == "AGE" && individualEvent.Age != null
+                => (individualEvent.Age.Gedcom7Lines, true),
+            (GedcomIndividualEvent, 1, "AGE") when isEmpty => (current.Gedcom7LinesUnder("AGE", null), true),
+            (GedcomFamilyEvent, 2, "AGE") when isEmpty && parentTag is "HUSB" or "WIFE" => (current.Gedcom7LinesUnder(parentTag, null), true),
+            (GedcomFamilyEvent familyEvent, 3, "PHRASE") when parentTag == "AGE"
+                => (parseState.ParentTag(level - 1) switch
+                {
+                    "HUSB" => familyEvent.HusbandAge?.Gedcom7Lines,
+                    "WIFE" => familyEvent.WifeAge?.Gedcom7Lines,
+                    _ => null,
+                }, true),
+
+            // 7.0 allows TIME under any DATE. A change date and the header's date read their own.
+            (not GedcomDate and not GedcomHeader, _, "TIME") when parentTag == "DATE" && lastDateLine.Date != null
+                && level == lastDateLine.Level + 1
+                => (lastDateLine.Date.Gedcom7LinesUnder("DATE", lastDateLine.Date.Period), true),
+            (GedcomAssociation, 1, "PHRASE") => (current.CustomTags, true),
+            (GedcomAssociation association, 2, "PHRASE") when parentTag == "ROLE" && association.Description != "OTHER"
+                => (current.Gedcom7LinesUnder("ROLE", association.Description), true),
+            _ => (null, false),
+        };
+
+        if (keep.Lines == null)
+        {
+            return false;
+        }
+
+        KeepGedcom7Structure(current, keep.Lines, keep.IsGedcom7Only);
+        return true;
+    }
+
+    /// <summary>
+    /// Reads a GEDCOM 7.0 file's UID on a record other than a person, which reads its own, onto the record.
+    /// </summary>
+    /// <param name="current">The record the line belongs to, after the stack has been popped to its level.</param>
+    /// <returns>True if the line was read, so the record's reader should leave it alone.</returns>
+    private bool ReadGedcom7UniqueId(GedcomRecord current)
+    {
+        var isRecordUid = Parser.IsGedcom7 && tag == "UID" && customTagParents.Count == 0
+            && current is (GedcomFamilyRecord or GedcomMultimediaRecord or GedcomRepositoryRecord or GedcomNoteRecord
+                or GedcomSourceRecord or GedcomSubmitterRecord)
+            && level == current.ParsingLevel + 1 && lineValueType == GedcomLineValueType.DataType;
+
+        if (isRecordUid)
+        {
+            current.UniqueIds.Add(lineValue);
+        }
+
+        return isRecordUid;
+    }
+
+    // Keeps the current line in the given list, to be written where the list is written, and the lines under it
+    // with it.
+    private void KeepGedcom7Structure(GedcomRecord current, List<GedcomCustomTag> lines, bool isGedcom7Only)
+    {
+        var structure = NewCustomTag();
+        structure.IsGedcom7Only = isGedcom7Only;
+        lines.Add(structure);
+        customTagParents.Push((level, structure.Children));
+        customTagOwner = current;
+        isKeepingGedcom7Structure = true;
+        keptGedcom7Structure = (structure, level);
+    }
+
+    // A kept 7.0 structure is written to 5.5.1 if 5.5.1 has it, such as BAPL, so the lines under it are kept in the
+    // form 5.5.1 gives them, which the 7.0 writer migrates back. Lines that 5.5.1 doesn't have there are written to
+    // 7.0 only.
+    private void KeepGedcom7LineUnderStructure(GedcomCustomTag line)
+    {
+        var parentTag = parseState.PreviousTag;
+
+        line.IsGedcom7Only |= tag == "PHRASE"
+            || (tag == "TIME" && parentTag == "DATE")
+            || (tag is "TRAN" or "MIME" or "LANG" && parentTag == "NOTE");
+
+        // 7.0 renamed two ordinance statuses (migration guide, LDS ordinance status).
+        if (tag == "STAT" && parentTag is "BAPL" or "CONL" or "ENDL" or "INIL" or "SLGC")
+        {
+            line.Value = line.Value switch
+            {
+                "PRE_1970" => "PRE-1970",
+                "DNS_CAN" => "DNS/CAN",
+                _ => line.Value,
+            };
+        }
+
+        // 5.5.1 requires FAMC under SLGC, so a sealing to no family can't be written to it.
+        if (tag == "FAMC" && IsVoidPointer() && level == keptGedcom7Structure.Level + 1 && keptGedcom7Structure.Structure.Tag == "SLGC")
+        {
+            keptGedcom7Structure.Structure.IsGedcom7Only = true;
+        }
     }
 
     private GedcomCustomTag NewCustomTag()
     {
         var isPointer = lineValueType == GedcomLineValueType.PointerType;
+        var isVoid = IsVoidPointer();
 
-        if (isPointer)
+        if (isPointer && !isVoid)
         {
             AddReference(lineValue);
         }
@@ -5629,9 +5849,20 @@ public class GedcomRecordReader
         return new GedcomCustomTag
         {
             IsPointer = isPointer,
-            Tag = Parser.Tag,
+
+            // 5.5.1 has no pointer to nothing.
+            IsGedcom7Only = isVoid,
+
+            // A kept line is written in 5.5.1 form, which the 7.0 writer migrates, so a 7.0 SNOTE is kept as NOTE.
+            Tag = tag == "NOTE" ? tag : Parser.Tag,
             Value = lineValueType == GedcomLineValueType.NoType ? string.Empty : lineValue ?? string.Empty,
         };
+    }
+
+    // Whether the current line is a GEDCOM 7.0 void pointer, @VOID@, which points to no record.
+    private bool IsVoidPointer()
+    {
+        return Parser.IsGedcom7 && lineValueType == GedcomLineValueType.PointerType && lineValue == GedcomParser.VoidXref;
     }
 
     private bool IsCustomTagToKeep(GedcomRecord current)
@@ -5685,6 +5916,11 @@ public class GedcomRecordReader
             case "_URL":
             case "URL":
                 ret = "WWW";
+                break;
+
+            // GEDCOM 7.0 writes a note record and a pointer to one as SNOTE, where 5.5.1 wrote NOTE.
+            case "SNOTE" when Parser.IsGedcom7:
+                ret = "NOTE";
                 break;
         }
 

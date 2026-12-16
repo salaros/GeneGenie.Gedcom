@@ -58,6 +58,11 @@ public abstract class GedcomRecord
     // Created when first used, as most records have no custom tags.
     private List<GedcomCustomTag> customTags;
 
+    // GEDCOM 7.0 lines kept from under one of the record's values, such as a PHRASE under a family's HUSB pointer,
+    // by the name of the value they belong under, with the value as read. Created when first used, as only 7.0
+    // files have them.
+    private Dictionary<string, (object Value, List<GedcomCustomTag> Lines)> gedcom7LinesUnderValues;
+
     // Created when first used, as most records link to no multimedia.
     private List<GedcomMultimediaLink> multimediaLinks;
 
@@ -144,6 +149,15 @@ public abstract class GedcomRecord
     {
         get { return customTags ??= []; }
     }
+
+    /// <summary>
+    /// Gets the record's unique identifiers, which stay the same when the file is exported again, unlike
+    /// <see cref="XRefID"/>. GEDCOM 7.0 allows any number of them, as UID, on a person, family, multimedia,
+    /// repository, shared note, source or submitter record. They are read from UID on those records in a 7.0
+    /// file, and on a person from UID and from _UID, which many GEDCOM 5.5.1 programs write, in any file. The
+    /// GEDCOM 7.0 writer writes them as UID, and the GEDCOM 5.5.1 writer, which has no UID, as _UID.
+    /// </summary>
+    public List<string> UniqueIds { get; } = [];
 
     /// <summary>
     /// Gets or sets a value indicating whether this record was read from a NOTE or OBJE inside a custom tag.
@@ -850,6 +864,17 @@ public abstract class GedcomRecord
             sw.Write(line);
         }
 
+        // GEDCOM 5.5.1 has no UID tag, so unique ids are written to it as _UID, which most programs read.
+        var uniqueIdTag = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } ? " UID " : " _UID ";
+
+        foreach (var uniqueId in UniqueIds)
+        {
+            sw.Write(Environment.NewLine);
+            sw.Write(Level + 1);
+            sw.Write(uniqueIdTag);
+            sw.Write(uniqueId.Replace("@", "@@"));
+        }
+
         OutputCustomTags(sw, Level + 1);
     }
 
@@ -870,5 +895,65 @@ public abstract class GedcomRecord
         {
             customTag.Output(sw, level);
         }
+    }
+
+    /// <summary>
+    /// Gets the GEDCOM 7.0 lines kept from under one of this record's values, which the record has a property
+    /// for but whose lines it doesn't model, such as the PHRASE under a family's HUSB pointer. The lines describe
+    /// the value as it was read, so they are kept with it and written only while the value is unchanged.
+    /// </summary>
+    /// <param name="name">Names the value, such as HUSB; the reader and the writer must use the same name.</param>
+    /// <param name="value">The value as read, such as the husband's id.</param>
+    /// <returns>The lines, which the caller may add to.</returns>
+    internal List<GedcomCustomTag> Gedcom7LinesUnder(string name, object value)
+    {
+        gedcom7LinesUnderValues ??= [];
+
+        if (!gedcom7LinesUnderValues.TryGetValue(name, out var kept) || !Equals(kept.Value, value))
+        {
+            kept = (value, []);
+            gedcom7LinesUnderValues[name] = kept;
+        }
+
+        return kept.Lines;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether <see cref="OutputGedcom7LinesUnder"/> would write lines for a value.
+    /// </summary>
+    /// <param name="sw">The writer that would write them.</param>
+    /// <param name="name">Names the value, as the reader named it.</param>
+    /// <param name="value">The value as it is now.</param>
+    /// <returns>True if lines are kept for the value as it is now and the writer is the GEDCOM 7.0 writer.</returns>
+    internal bool HasGedcom7LinesUnder(TextWriter sw, string name, object value)
+    {
+        return sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } && KeptLinesUnder(name, value)?.Count > 0;
+    }
+
+    /// <summary>
+    /// Writes the lines <see cref="Gedcom7LinesUnder"/> keeps for a value, straight after the value's line, if the
+    /// value is still the one they were read under. They are written only for the GEDCOM 7.0 writer.
+    /// </summary>
+    /// <param name="sw">The writer to output to.</param>
+    /// <param name="name">Names the value, as the reader named it.</param>
+    /// <param name="value">The value as it is now.</param>
+    /// <param name="level">The level to write the lines at, one below the value's line.</param>
+    internal void OutputGedcom7LinesUnder(TextWriter sw, string name, object value, int level)
+    {
+        foreach (var line in KeptLinesUnder(name, value) ?? [])
+        {
+            line.Output(sw, level);
+        }
+    }
+
+    // The lines kept under a value, or null if there are none or the value has changed since they were read.
+    private List<GedcomCustomTag> KeptLinesUnder(string name, object value)
+    {
+        if (gedcom7LinesUnderValues == null || !gedcom7LinesUnderValues.TryGetValue(name, out var kept) || !Equals(kept.Value, value))
+        {
+            return null;
+        }
+
+        return kept.Lines;
     }
 }

@@ -1,0 +1,190 @@
+// <copyright file="Gedcom7KeptStructureTest.cs" company="GeneGenie.com">
+// Copyright (c) GeneGenie.com. All Rights Reserved.
+// Licensed under the GNU Affero General Public License v3.0. See LICENSE in the project root for license information.
+// </copyright>
+
+namespace GeneGenie.Gedcom.Tests.Gedcom7SpecTests;
+
+/// <summary>
+/// Reads small FamilySearch GEDCOM 7.0.18 files with structures the library has no property for, such as EXID,
+/// NO and PHRASE, and writes them again. Each structure is kept with all its lines, so the GEDCOM 7.0 writer puts
+/// it back under the same parent at the same level, and the GEDCOM 5.5.1 writer leaves out what 5.5.1 can't hold.
+/// The structures and where they may appear are from the specification's substructures.tsv.
+/// </summary>
+public sealed class Gedcom7KeptStructureTest : IDisposable
+{
+    private readonly TempGedcomFiles files = new();
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        files.Dispose();
+    }
+
+    /// <summary>
+    /// A structure read from a 7.0 file comes back, with every line under it, when the file is written as 7.0.
+    /// </summary>
+    /// <param name="lines">Records, with a bar between lines.</param>
+    /// <param name="firstLine">The first line of the structure that holds the kept lines.</param>
+    /// <param name="expected">That structure as it must be written, with a bar between lines.</param>
+    [Theory]
+    [InlineData("0 @I1@ INDI|1 EXID 123456789|2 TYPE https://gedcom.io/terms/v7/AFN", "1 EXID 123456789", "1 EXID 123456789|2 TYPE https://gedcom.io/terms/v7/AFN")]
+    [InlineData("0 @F1@ FAM|1 EXID 42|2 TYPE http://example.com/families", "1 EXID 42", "1 EXID 42|2 TYPE http://example.com/families")]
+    [InlineData("0 @R1@ REPO|1 NAME Library|1 EXID 7|2 TYPE http://example.com/repositories", "1 EXID 7", "1 EXID 7|2 TYPE http://example.com/repositories")]
+    [InlineData("0 @I1@ INDI|1 NO NATU|2 DATE TO 1900", "1 NO NATU", "1 NO NATU|2 DATE TO 1900")]
+    [InlineData("0 @F1@ FAM|1 NO DIV", "1 NO DIV", "1 NO DIV")]
+    [InlineData("0 @I1@ INDI|1 CREA|2 DATE 1 JAN 2000|3 TIME 12:00:00Z", "1 CREA", "1 CREA|2 DATE 1 JAN 2000|3 TIME 12:00:00Z")]
+    [InlineData("0 @S1@ SOUR|1 TITL Letter|1 CREA|2 DATE 1 JAN 2000", "1 CREA", "1 CREA|2 DATE 1 JAN 2000")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 DATE 1 JAN 2000|3 TIME 10:00|2 TEMP SLAKE|2 STAT COMPLETED|3 DATE 2 JAN 2000", "1 BAPL", "1 BAPL|2 DATE 1 JAN 2000|3 TIME 10:00|2 TEMP SLAKE|2 STAT COMPLETED|3 DATE 2 JAN 2000")]
+    [InlineData("0 @I1@ INDI|1 CONL|2 DATE 1 JAN 2000", "1 CONL", "1 CONL|2 DATE 1 JAN 2000")]
+    [InlineData("0 @I1@ INDI|1 ENDL|2 DATE 1 JAN 2000", "1 ENDL", "1 ENDL|2 DATE 1 JAN 2000")]
+    [InlineData("0 @I1@ INDI|1 INIL|2 DATE 1 JAN 2000", "1 INIL", "1 INIL|2 DATE 1 JAN 2000")]
+    [InlineData("0 @I1@ INDI|1 SLGC|2 FAMC @F1@|0 @F1@ FAM|1 CHIL @I1@", "1 SLGC", "1 SLGC|2 FAMC @F1@")]
+    [InlineData("0 @F1@ FAM|1 SLGS|2 DATE 27 MAR 2022|3 TIME 15:47", "1 SLGS", "1 SLGS|2 DATE 27 MAR 2022|3 TIME 15:47")]
+    [InlineData("0 @F1@ FAM|1 SLGS|2 DATE 27 MAR 2022|3 PHRASE Afternoon", "1 SLGS", "1 SLGS|2 DATE 27 MAR 2022|3 PHRASE Afternoon")]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 DATE 1 JAN 1900|3 PHRASE New year's day", "1 BIRT", "1 BIRT|2 DATE 1 JAN 1900|3 PHRASE New year's day")]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 DATE BEF 1900|3 PHRASE Before the war", "1 BIRT", "1 BIRT|2 DATE BEF 1900|3 PHRASE Before the war")]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 DATE|3 PHRASE Either 2020 or 2021", "1 BIRT", "1 BIRT|2 DATE|3 PHRASE Either 2020 or 2021")]
+    [InlineData("0 @S1@ SOUR|1 DATA|2 EVEN BIRT|3 DATE FROM 1700 TO 1800|4 PHRASE 18th century", "3 DATE FROM 1700 TO 1800", "3 DATE FROM 1700 TO 1800|4 PHRASE 18th century")]
+    [InlineData("0 @S1@ SOUR|1 REPO @R1@|2 CALN 123|3 MEDI BOOK|4 PHRASE Booklet|0 @R1@ REPO|1 NAME Library", "1 REPO @R1@", "1 REPO @R1@|2 CALN 123|3 MEDI BOOK|4 PHRASE Booklet")]
+    [InlineData("0 @F1@ FAM|1 HUSB @I1@|2 PHRASE Husband|0 @I1@ INDI|1 FAMS @F1@", "1 HUSB @I1@", "1 HUSB @I1@|2 PHRASE Husband")]
+    [InlineData("0 @F1@ FAM|1 WIFE @I1@|2 PHRASE Wife|0 @I1@ INDI|1 FAMS @F1@", "1 WIFE @I1@", "1 WIFE @I1@|2 PHRASE Wife")]
+    [InlineData("0 @I1@ INDI|1 FAMC @F1@|2 PEDI FOSTER|3 PHRASE Raised by his aunt|0 @F1@ FAM|1 CHIL @I1@", "1 FAMC @F1@", "1 FAMC @F1@|2 PEDI FOSTER|3 PHRASE Raised by his aunt")]
+    [InlineData("0 @I1@ INDI|1 FAMC @F1@|2 STAT CHALLENGED|3 PHRASE Disputed|0 @F1@ FAM|1 CHIL @I1@", "1 FAMC @F1@", "1 FAMC @F1@|2 STAT CHALLENGED|3 PHRASE Disputed")]
+    [InlineData("0 @I1@ INDI|1 DEAT|2 AGE < 1y|3 PHRASE Infant", "1 DEAT", "1 DEAT|2 AGE < 1y|3 PHRASE Infant")]
+    [InlineData("0 @I1@ INDI|1 DEAT|2 AGE|3 PHRASE Infant", "1 DEAT", "1 DEAT|2 AGE|3 PHRASE Infant")]
+    [InlineData("0 @F1@ FAM|1 MARR|2 HUSB|3 AGE 25y|4 PHRASE Twenty-five", "1 MARR", "1 MARR|2 HUSB|3 AGE 25y|4 PHRASE Twenty-five")]
+    [InlineData("0 @F1@ FAM|1 MARR|2 WIFE|3 AGE 23y|4 PHRASE Twenty-three", "1 MARR", "1 MARR|2 WIFE|3 AGE 23y|4 PHRASE Twenty-three")]
+    [InlineData("0 @F1@ FAM|1 NCHI 2|2 HUSB|3 AGE 25y|2 WIFE|3 AGE 23y", "1 NCHI 2", "1 NCHI 2|2 HUSB|3 AGE 25y|2 WIFE|3 AGE 23y")]
+    [InlineData("0 @F1@ FAM|1 MARR|2 WIFE|3 AGE|4 PHRASE Young", "1 MARR", "1 MARR|2 WIFE|3 AGE|4 PHRASE Young")]
+    [InlineData("0 @F1@ FAM|1 RESI|2 HUSB|3 AGE|4 PHRASE Old", "1 RESI", "1 RESI|2 HUSB|3 AGE|4 PHRASE Old")]
+    [InlineData("0 @F1@ FAM|1 MARR|2 HUSB|3 AGE 25y|2 WIFE|3 AGE|4 PHRASE Young", "1 MARR", "1 MARR|2 HUSB|3 AGE 25y|2 WIFE|3 AGE|4 PHRASE Young")]
+    [InlineData("0 @F1@ FAM|1 CHIL @I1@|2 PHRASE Eldest|0 @I1@ INDI|1 FAMC @F1@", "1 CHIL @I1@", "1 CHIL @I1@|2 PHRASE Eldest")]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 DATE 1 JAN 1900|3 TIME 10:00", "1 BIRT", "1 BIRT|2 DATE 1 JAN 1900|3 TIME 10:00")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 NOTE Hello|3 TRAN Bonjour|4 LANG fr|3 MIME text/plain", "1 BAPL", "1 BAPL|2 NOTE Hello|3 TRAN Bonjour|4 LANG fr|3 MIME text/plain")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 STAT PRE_1970|3 DATE 1 JAN 2000", "1 BAPL", "1 BAPL|2 STAT PRE_1970|3 DATE 1 JAN 2000")]
+    [InlineData("0 @F1@ FAM|1 SLGS|2 STAT DNS_CAN|3 DATE 1 JAN 2000", "2 STAT DNS_CAN", "2 STAT DNS_CAN|3 DATE 1 JAN 2000")]
+    public void Structure_is_written_back_to_gedcom7(string lines, string firstLine, string expected)
+    {
+        var database = Read(lines);
+
+        var written = Gedcom7Output.FromDatabase(files, database);
+
+        Assert.Equal(Gedcom7Files.Lines(expected), Gedcom7Output.Structure(written, firstLine));
+    }
+
+    /// <summary>
+    /// A note's translation stays under its note, which the 7.0 writer writes as a shared note record.
+    /// </summary>
+    [Fact]
+    public void Note_translation_is_written_back_under_its_note()
+    {
+        var database = Read("0 @I1@ INDI|1 NOTE American English|2 TRAN British English|3 LANG en-GB");
+
+        var written = Gedcom7Output.FromDatabase(files, database);
+
+        Assert.Equal(["1 TRAN British English", "2 LANG en-GB"], Gedcom7Output.Structure(written, written.Single(line => line.EndsWith(" SNOTE American English", StringComparison.Ordinal))).Skip(1));
+    }
+
+    /// <summary>
+    /// GEDCOM 5.5.1 has no form for these structures, so writing a 7.0 file as 5.5.1 leaves them out rather than
+    /// writing lines a 5.5.1 reader would reject.
+    /// </summary>
+    /// <param name="lines">Records, with a bar between lines.</param>
+    /// <param name="tag">The tag that only 7.0 has there.</param>
+    [Theory]
+    [InlineData("0 @I1@ INDI|1 EXID 123456789|2 TYPE https://gedcom.io/terms/v7/AFN", "EXID")]
+    [InlineData("0 @I1@ INDI|1 NO NATU", "NO")]
+    [InlineData("0 @I1@ INDI|1 CREA|2 DATE 1 JAN 2000", "CREA")]
+    [InlineData("0 @I1@ INDI|1 INIL|2 DATE 1 JAN 2000", "INIL")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 DATE 1 JAN 2000|3 TIME 10:00", "TIME")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 DATE 1 JAN 2000|3 PHRASE Morning", "PHRASE")]
+    [InlineData("0 @I1@ INDI|1 NOTE American English|2 TRAN British English|3 LANG en-GB", "TRAN")]
+    [InlineData("0 @F1@ FAM|1 SLGS|2 DATE 27 MAR 2022|3 TIME 15:47", "TIME")]
+    [InlineData("0 @S1@ SOUR|1 DATA|2 EVEN BIRT|3 DATE FROM 1700 TO 1800|4 PHRASE 18th century", "PHRASE")]
+    [InlineData("0 @S1@ SOUR|1 REPO @R1@|2 CALN 123|3 MEDI BOOK|4 PHRASE Booklet|0 @R1@ REPO|1 NAME Library", "PHRASE")]
+    [InlineData("0 @F1@ FAM|1 HUSB @I1@|2 PHRASE Husband|0 @I1@ INDI|1 FAMS @F1@", "PHRASE")]
+    [InlineData("0 @I1@ INDI|1 FAMC @F1@|2 PEDI FOSTER|3 PHRASE Raised by his aunt|0 @F1@ FAM|1 CHIL @I1@", "PHRASE")]
+    [InlineData("0 @I1@ INDI|1 FAMC @F1@|2 STAT CHALLENGED|3 PHRASE Disputed|0 @F1@ FAM|1 CHIL @I1@", "PHRASE")]
+    [InlineData("0 @I1@ INDI|1 DEAT|2 AGE < 1y|3 PHRASE Infant", "PHRASE")]
+    [InlineData("0 @I1@ INDI|1 DEAT|2 AGE|3 PHRASE Infant", "AGE")]
+    [InlineData("0 @F1@ FAM|1 MARR|2 HUSB|3 AGE 25y|4 PHRASE Twenty-five", "PHRASE")]
+    [InlineData("0 @F1@ FAM|1 NCHI 2|2 HUSB|3 AGE 25y", "HUSB")]
+    [InlineData("0 @F1@ FAM|1 MARR|2 WIFE|3 AGE|4 PHRASE Young", "WIFE")]
+    [InlineData("0 @F1@ FAM|1 CHIL @I1@|2 PHRASE Eldest|0 @I1@ INDI|1 FAMC @F1@", "PHRASE")]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 DATE 1 JAN 1900|3 TIME 10:00", "TIME")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 NOTE Hello|3 TRAN Bonjour|4 LANG fr", "TRAN")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 NOTE Hello|3 MIME text/plain", "MIME")]
+    [InlineData("0 @I1@ INDI|1 SLGC|2 FAMC @VOID@|2 DATE 1 JAN 2000", "SLGC")]
+    [InlineData("0 @N1@ SNOTE Shared text|1 MIME text/plain", "MIME")]
+    [InlineData("0 @N1@ SNOTE Shared text|1 LANG en-GB", "LANG")]
+    [InlineData("0 @N1@ SNOTE Shared text|1 EXID 9|2 TYPE http://example.com/notes", "EXID")]
+    [InlineData("0 @N1@ SNOTE Shared text|1 CREA|2 DATE 1 JAN 2000", "CREA")]
+    public void Gedcom7_only_structure_is_left_out_of_gedcom551(string lines, string tag)
+    {
+        var database = Read(lines);
+
+        var written = Gedcom7Files.WriteGedcom551(files, database);
+
+        Assert.DoesNotContain(written, line => line.Split(' ')[1] == tag);
+    }
+
+    /// <summary>
+    /// The individual LDS ordinances exist in GEDCOM 5.5.1 too, so writing a 7.0 file as 5.5.1 keeps them, in the
+    /// form 5.5.1 gives them: its STAT values PRE-1970 and DNS/CAN are 7.0's PRE_1970 and DNS_CAN (migrate.md), and
+    /// the date of a status is a DATE directly under STAT in both versions.
+    /// </summary>
+    /// <param name="lines">Records, with a bar between lines.</param>
+    /// <param name="firstLine">The first line of the structure.</param>
+    /// <param name="expected">The structure as 5.5.1 writes it, with a bar between lines.</param>
+    [Theory]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 DATE 1 JAN 2000|2 TEMP SLAKE|2 STAT COMPLETED|3 DATE 2 JAN 2000", "1 BAPL", "1 BAPL|2 DATE 1 JAN 2000|2 TEMP SLAKE|2 STAT COMPLETED|3 DATE 2 JAN 2000")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 DATE 1 JAN 2000|3 TIME 10:00|2 TEMP SLAKE", "1 BAPL", "1 BAPL|2 DATE 1 JAN 2000|2 TEMP SLAKE")]
+    [InlineData("0 @I1@ INDI|1 CONL|2 DATE 1 JAN 2000", "1 CONL", "1 CONL|2 DATE 1 JAN 2000")]
+    [InlineData("0 @I1@ INDI|1 ENDL|2 DATE 1 JAN 2000", "1 ENDL", "1 ENDL|2 DATE 1 JAN 2000")]
+    [InlineData("0 @I1@ INDI|1 SLGC|2 FAMC @F1@|0 @F1@ FAM|1 CHIL @I1@", "1 SLGC", "1 SLGC|2 FAMC @F1@")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 STAT PRE_1970|3 DATE 1 JAN 2000", "1 BAPL", "1 BAPL|2 STAT PRE-1970|3 DATE 1 JAN 2000")]
+    [InlineData("0 @I1@ INDI|1 ENDL|2 STAT DNS_CAN|3 DATE 1 JAN 2000", "1 ENDL", "1 ENDL|2 STAT DNS/CAN|3 DATE 1 JAN 2000")]
+    [InlineData("0 @F1@ FAM|1 SLGS|2 STAT DNS_CAN|3 DATE 1 JAN 2000", "1 SLGS", "1 SLGS|2 STAT DNS/CAN|3 DATE 1 JAN 2000")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 NOTE Hello|3 TRAN Bonjour|4 LANG fr|3 MIME text/plain", "1 BAPL", "1 BAPL|2 NOTE Hello")]
+    public void Ordinance_is_written_to_gedcom551(string lines, string firstLine, string expected)
+    {
+        var database = Read(lines);
+
+        var written = Gedcom7Files.WriteGedcom551(files, database);
+
+        Assert.Equal(Gedcom7Files.Lines(expected), Gedcom7Output.Structure(written, firstLine));
+    }
+
+    /// <summary>
+    /// NCHI gives a count, which both versions write as a number, not as a pointer such as @2@.
+    /// </summary>
+    [Fact]
+    public void Number_of_children_is_written_to_gedcom551_as_a_number()
+    {
+        var database = Read("0 @F1@ FAM|1 NCHI 2");
+
+        var written = Gedcom7Files.WriteGedcom551(files, database);
+
+        Assert.Contains("1 NCHI 2", written);
+    }
+
+    /// <summary>
+    /// The structures are kept only from a file whose header says 7.0. A 5.5.1 file that uses a 7.0 tag is read
+    /// as before: the tag is reported and dropped.
+    /// </summary>
+    [Fact]
+    public void Gedcom7_structure_in_a_gedcom551_file_is_still_reported()
+    {
+        var path = files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", "1 EXID 123456789"));
+
+        var reader = GedcomRecordReader.CreateReader(path);
+
+        Assert.Contains(reader.Warnings, warning => warning.Code == GedcomReaderWarningCode.UnknownTag);
+    }
+
+    private GedcomDatabase Read(string lines)
+    {
+        return GedcomRecordReader.CreateReader(files.Write(Gedcom7Files.Gedcom7(Gedcom7Files.Lines(lines))), replaceXRefs: false).Database;
+    }
+}

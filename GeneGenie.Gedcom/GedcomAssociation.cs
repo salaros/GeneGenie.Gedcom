@@ -111,6 +111,8 @@ public class GedcomAssociation : GedcomRecord, IComparable, IComparable<GedcomAs
             {
                 tw.Write(line);
             }
+
+            OutputGedcom7LinesUnder(tw, "ROLE", Description, Level + 2);
         }
 
         OutputStandard(tw);

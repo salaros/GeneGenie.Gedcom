@@ -28,6 +28,10 @@ public class GedcomAge
     // of the numbers it stands for. Null when the age wasn't read from a word, or has changed since.
     private string word;
 
+    // GEDCOM 7.0 lines kept from under the AGE line, such as a PHRASE. Created when first used, and dropped when the
+    // age changes, as they describe the age as read.
+    private List<GedcomCustomTag> gedcom7Lines;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="GedcomAge"/> class.
     /// </summary>
@@ -379,13 +383,29 @@ public class GedcomAge
                 tw.Write("d");
             }
         }
+
+        if (gedcom7Lines != null)
+        {
+            foreach (var line in gedcom7Lines)
+            {
+                line.Output(tw, level + 1);
+            }
+        }
     }
+
+    /// <summary>
+    /// Gets the GEDCOM 7.0 lines kept from under the AGE line, such as a PHRASE, which are written after the age
+    /// for the GEDCOM 7.0 writer only.
+    /// </summary>
+    internal List<GedcomCustomTag> Gedcom7Lines => gedcom7Lines ??= [];
 
     /// <summary>
     /// Called after one of the date elements for this instance is changed.
     /// </summary>
     protected virtual void Changed()
     {
+        gedcom7Lines = null;
+
         if (Database == null)
         {
             // System.Console.WriteLine("Changed() called on record with no database set");

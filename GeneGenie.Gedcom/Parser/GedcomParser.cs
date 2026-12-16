@@ -23,6 +23,12 @@ public class GedcomParser
     private const int MaxLevel = 99;
     private const int MaxXRefLength = 22;
 
+    /// <summary>
+    /// The id in GEDCOM 7.0's void pointer, <c>@VOID@</c>, which points to nothing. In a 7.0 file it is handed
+    /// over as is, never replaced, and no record may have it.
+    /// </summary>
+    internal const string VoidXref = "VOID";
+
     private static char[] validOtherChar = new char[]
     {
         '!', '\"', '$', '%', '&', '\'', '(',
@@ -71,6 +77,11 @@ public class GedcomParser
     /// Gets the level of the current GEDCOM tag.
     /// </summary>
     public int Level { get; private set; } = -1;
+
+    /// <summary>
+    /// Gets a value indicating whether the header said the file is GEDCOM 7.0, so its lines follow 7.0 rules.
+    /// </summary>
+    internal bool IsGedcom7 => isGedcom7;
 
     /// <summary>
     /// Gets the Xref of the current GEDCOM tag (if any).
@@ -432,7 +443,10 @@ public class GedcomParser
 
                         if ((temp - i) > 0)
                         {
-                            LineValue = XrefCollection[data, i, temp - i];
+                            // A 7.0 void pointer points to nothing, so there is no record id to replace.
+                            LineValue = isGedcom7 && temp - i == VoidXref.Length && string.CompareOrdinal(data, i, VoidXref, 0, VoidXref.Length) == 0
+                                ? VoidXref
+                                : XrefCollection[data, i, temp - i];
                             i = temp + 1;
                             LineValueType = GedcomLineValueType.PointerType;
                         }

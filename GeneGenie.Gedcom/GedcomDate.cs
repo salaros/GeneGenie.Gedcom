@@ -651,11 +651,12 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
     /// for a phrase with a date such as BEF 1900, which is kept as it is (issue #118).
     /// </summary>
     /// <param name="phrase">The text from the PHRASE line.</param>
-    internal void AddPhrase(string phrase)
+    /// <returns>True if the date now holds the phrase, false if it has no form for it.</returns>
+    internal bool AddPhrase(string phrase)
     {
         if (string.IsNullOrWhiteSpace(phrase))
         {
-            return;
+            return false;
         }
 
         if (string.IsNullOrEmpty(Period))
@@ -674,11 +675,16 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
             }
 
             ParseDateString(isDate ? phrase : $"({phrase})");
+            return true;
         }
-        else if (DateTime1 != null && (DatePeriod == GedcomDatePeriod.Exact || periodInferred))
+
+        if (DateTime1 != null && (DatePeriod == GedcomDatePeriod.Exact || periodInferred))
         {
             ParseDateString($"{CalendarPrefix}INT {Period} ({phrase})");
+            return true;
         }
+
+        return false;
     }
 
     // Whether a word can be part of a GEDCOM 5.5.1 Gregorian date: a number such as 2000 or 1680/81, a month,
@@ -890,6 +896,10 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
             tw.Write(Environment.NewLine);
             tw.Write("{0} TIME {1}", (Level + 1).ToString(), line);
         }
+
+        // GEDCOM 7.0 lines kept from under the DATE line, such as a PHRASE the date can't hold, while the date is
+        // the one they were read under.
+        OutputGedcom7LinesUnder(tw, "DATE", Period, Level + 1);
 
         OutputStandard(tw);
     }

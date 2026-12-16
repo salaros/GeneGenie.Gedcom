@@ -26,6 +26,8 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
 
     private GedcomRecordList<string> submitterRecords;
 
+    private GedcomRecordList<GedcomAssociation> associations;
+
     private GedcomSpouseSealingRecord spouseSealing;
 
     private MarriageStartStatus startStatus;
@@ -237,6 +239,27 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
         }
     }
 
+    /// <summary>
+    /// Gets the family's associations to people outside it, such as the witnesses of a marriage. GEDCOM 7.0 allows
+    /// these on a family; 5.5.1 doesn't, so the 5.5.1 writer leaves them out.
+    /// </summary>
+    /// <value>
+    /// The associations.
+    /// </value>
+    public GedcomRecordList<GedcomAssociation> Associations
+    {
+        get
+        {
+            if (associations == null)
+            {
+                associations = new GedcomRecordList<GedcomAssociation>();
+                associations.CollectionChanged += ListChanged;
+            }
+
+            return associations;
+        }
+    }
+
     // Util properties to get marriage event
 
     /// <summary>
@@ -355,6 +378,15 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
                 }
             }
 
+            foreach (GedcomAssociation association in Associations)
+            {
+                childChangeDate = association.ChangeDate;
+                if (childChangeDate != null && realChangeDate != null && childChangeDate > realChangeDate)
+                {
+                    realChangeDate = childChangeDate;
+                }
+            }
+
             if (realChangeDate != null)
             {
                 realChangeDate.Level = Level + 2;
@@ -381,6 +413,14 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             foreach (GedcomEvent ev in events)
             {
                 ev.Delete();
+            }
+        }
+
+        if (associations != null && RefCount == 0)
+        {
+            foreach (GedcomAssociation association in associations)
+            {
+                association.Delete();
             }
         }
     }
@@ -1080,9 +1120,15 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             sw.Write(RestrictionNotice.ToString().ToLower());
         }
 
+        // 5.5.1 has no FACT or ASSO on a family, so only the 7.0 writer gets them.
+        var isForGedcom7Writer = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+
         foreach (GedcomFamilyEvent familyEvent in events)
         {
-            familyEvent.Output(sw);
+            if (familyEvent.EventType != GedcomEventType.GenericFact || isForGedcom7Writer)
+            {
+                familyEvent.Output(sw);
+            }
         }
 
         if (!string.IsNullOrEmpty(husband))
@@ -1093,6 +1139,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             sw.Write("@");
             sw.Write(husband);
             sw.Write("@");
+            OutputGedcom7LinesUnder(sw, "HUSB", husband, Level + 2);
         }
 
         if (!string.IsNullOrEmpty(wife))
@@ -1103,6 +1150,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             sw.Write("@");
             sw.Write(wife);
             sw.Write("@");
+            OutputGedcom7LinesUnder(sw, "WIFE", wife, Level + 2);
         }
 
         string levelPlusTwo = (Level + 2).ToString();
@@ -1114,6 +1162,9 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             sw.Write("@");
             sw.Write(childID);
             sw.Write("@");
+
+            // Each child's kept lines are named by the child, so they stay with the child when others are removed.
+            OutputGedcom7LinesUnder(sw, $"CHIL {childID}", childID, Level + 2);
 
             GedcomIndividualRecord child = (GedcomIndividualRecord)Database[childID];
             if (child != null)
@@ -1160,9 +1211,16 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" NCHI ");
-            sw.Write("@");
             sw.Write(numberOfChildren.ToString());
-            sw.Write("@");
+            OutputGedcom7LinesUnder(sw, "NCHI", numberOfChildren, Level + 2);
+        }
+
+        if (associations != null && isForGedcom7Writer)
+        {
+            foreach (GedcomAssociation association in associations)
+            {
+                association.Output(sw);
+            }
         }
 
         if (spouseSealing != null)
@@ -1248,6 +1306,12 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             return false;
         }
 
+        if (Associations.Count != family.Associations.Count
+            || !Associations.All(association => family.Associations.Any(association.IsEquivalentTo)))
+        {
+            return false;
+        }
+
         return true;
     }
 
@@ -1286,6 +1350,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             Marriage,
             StartStatus,
             SubmitterRecords,
+            Associations,
         }.GetHashCode();
     }
 }

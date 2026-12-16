@@ -113,7 +113,7 @@ public class GedcomRecordWriter
     /// <param name="stream">The stream to write to, which is left open.</param>
     internal static void OutputGedcomForMigration(GedcomDatabase database, Stream stream)
     {
-        using var writer = new GedcomStreamWriter(stream, new UTF8Encoding(), 1024, true) { WritesOnlyGivenNamePieces = true };
+        using var writer = new GedcomStreamWriter(stream, new UTF8Encoding(), 1024, true) { IsForGedcom7Writer = true };
         new GedcomRecordWriter().Write(database, writer);
     }
 

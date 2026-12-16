@@ -306,10 +306,11 @@ public class GedcomSpouseSealingRecord : GedcomRecord, IComparable, IComparable<
     {
         tw.WriteLine();
         tw.Write(Level.ToString());
-        tw.Write(" SLGS ");
+        tw.Write(" SLGS");
 
         if (!string.IsNullOrEmpty(Description))
         {
+            tw.Write(" ");
             tw.Write(Description);
         }
 
@@ -339,13 +340,9 @@ public class GedcomSpouseSealingRecord : GedcomRecord, IComparable, IComparable<
             tw.Write(" STAT ");
             tw.Write(EnumHelper.ToDescription(status));
 
+            // Both 5.5.1 and 7.0 give the status's date as a DATE directly under STAT, not under a CHAN.
             if (StatusChangeDate != null)
             {
-                var levelPlusTwo = (Level + 2).ToString();
-
-                tw.Write(Environment.NewLine);
-                tw.Write(levelPlusTwo);
-                tw.Write(" CHAN ");
                 StatusChangeDate.Output(tw);
             }
         }
