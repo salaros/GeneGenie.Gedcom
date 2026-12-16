@@ -217,6 +217,139 @@ public sealed class GedcomGedcom7DateTest : IDisposable
         Assert.Contains("2 DATE @#DJULIAN@ 1 JAN 1700", File.ReadAllLines(output));
     }
 
+    /// <summary>
+    /// The extension calendars the 7.0 writer uses for 5.5.1's ROMAN and UNKNOWN (migrate.md) are read as those
+    /// calendars, in front of a date or after a keyword.
+    /// </summary>
+    /// <param name="date">The 7.0 date, from date.ged where it has one.</param>
+    /// <param name="expected">The calendar of the first date.</param>
+    [Theory]
+    [InlineData("_ROMAN 71", GedcomDateType.Roman)]
+    [InlineData("ABT _ROMAN 71", GedcomDateType.Roman)]
+    [InlineData("_UNKNOWN 87", GedcomDateType.Unknown)]
+    [InlineData("BEF _UNKNOWN 5 _MONTH 26", GedcomDateType.Unknown)]
+    public void Roman_and_unknown_extension_calendars_are_read(string date, GedcomDateType expected)
+    {
+        var path = files.Write(Gedcom7Birth("2 DATE " + date));
+
+        var calendar = BirthDate(path).DateType;
+
+        Assert.Equal(expected, calendar);
+    }
+
+    /// <summary>
+    /// A calendar named by any other extension tag (<c>calendar = ... / extTag</c>) is one the library doesn't know,
+    /// so the date isn't read as Gregorian.
+    /// </summary>
+    /// <param name="date">The 7.0 date, from extensions.ged.</param>
+    [Theory]
+    [InlineData("_CALENDAR 8 _MONTH 190 _EPOCH")]
+    [InlineData("_CAL2 23 _MON2 88 _EP2")]
+    public void Other_extension_calendar_is_read_as_unknown(string date)
+    {
+        var path = files.Write(Gedcom7Birth("2 DATE " + date));
+
+        var calendar = BirthDate(path).DateType;
+
+        Assert.Equal(GedcomDateType.Unknown, calendar);
+    }
+
+    /// <summary>
+    /// A date in an extension calendar, or with an extension month, can't be converted, so it has no DateTime, as for
+    /// the other calendars the library can't convert.
+    /// </summary>
+    /// <param name="date">The 7.0 date.</param>
+    [Theory]
+    [InlineData("_ROMAN 71")]
+    [InlineData("_UNKNOWN 87")]
+    [InlineData("_CALENDAR 8 _MONTH 190 _EPOCH")]
+    [InlineData("1 _MON 1900")]
+    [InlineData("BET FRENCH_R 2 _JOUR 8 AND _CALENDRIER 4 COMP 8")]
+    public void Date_in_an_extension_calendar_or_month_has_no_first_date_time(string date)
+    {
+        var path = files.Write(Gedcom7Birth("2 DATE " + date));
+
+        var dateTime = BirthDate(path).DateTime1;
+
+        Assert.Null(dateTime);
+    }
+
+    /// <summary>
+    /// A year in an extension calendar isn't read as a Gregorian year, so it has no end either.
+    /// </summary>
+    [Fact]
+    public void Date_in_an_extension_calendar_has_no_second_date_time()
+    {
+        var path = files.Write(Gedcom7Birth("2 DATE _ROMAN 71"));
+
+        var dateTime = BirthDate(path).DateTime2;
+
+        Assert.Null(dateTime);
+    }
+
+    /// <summary>
+    /// A date in an extension calendar keeps its text.
+    /// </summary>
+    [Fact]
+    public void Date_in_an_extension_calendar_keeps_its_text()
+    {
+        var path = files.Write(Gedcom7Birth("2 DATE _CALENDAR 8 _MONTH 190 _EPOCH"));
+
+        var text = BirthDate(path).Period;
+
+        Assert.Equal("_CALENDAR 8 _MONTH 190 _EPOCH", text);
+    }
+
+    /// <summary>
+    /// A 7.0 _ROMAN date is saved in 5.5.1 with the ROMAN escape it came from.
+    /// </summary>
+    [Fact]
+    public void Roman_extension_calendar_is_saved_with_its_escape()
+    {
+        var database = GedcomRecordReader.CreateReader(files.Write(Gedcom7Birth("2 DATE _ROMAN 71"))).Database;
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(database, output);
+
+        Assert.Contains("2 DATE @#DROMAN@ 71", File.ReadAllLines(output));
+    }
+
+    /// <summary>
+    /// A date in another extension calendar is saved with its text, and no 5.5.1 escape in front of it.
+    /// </summary>
+    [Fact]
+    public void Other_extension_calendar_is_saved_with_its_text()
+    {
+        var database = GedcomRecordReader.CreateReader(files.Write(Gedcom7Birth("2 DATE _CAL2 23 _MON2 88 _EP2"))).Database;
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(database, output);
+
+        Assert.Contains("2 DATE _CAL2 23 _MON2 88 _EP2", File.ReadAllLines(output));
+    }
+
+    /// <summary>
+    /// A Hebrew year outside the years .NET's Hebrew calendar converts (5343 to 5999), such as those in date.ged, is
+    /// read with no DateTime rather than stopping the read.
+    /// </summary>
+    /// <param name="date">The 7.0 date, from date.ged.</param>
+    [Theory]
+    [InlineData("HEBREW 8")]
+    [InlineData("HEBREW 26 TVT 27")]
+    public void Hebrew_date_outside_the_years_net_converts_has_no_date_time(string date)
+    {
+        var path = files.Write(Gedcom7Birth("2 DATE " + date));
+
+        var dateTime = BirthDate(path).DateTime1;
+
+        Assert.Null(dateTime);
+    }
+
+    private static IEnumerable<string> Gedcom7Birth(params string[] dateLines)
+    {
+        return Gedcom7SpecTests.Gedcom7Files.Gedcom7(["0 @I1@ INDI", "1 NAME Jan /Roe/", "1 BIRT", .. dateLines]);
+    }
+
     private static IEnumerable<string> Birth(params string[] dateLines)
     {
         return TempGedcomFiles.Gedcom("UTF-8", ["0 @I1@ INDI", "1 NAME Jan /Roe/", "1 BIRT", .. dateLines]);

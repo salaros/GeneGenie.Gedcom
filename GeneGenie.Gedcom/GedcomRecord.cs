@@ -167,6 +167,12 @@ public abstract class GedcomRecord
     internal bool IsInsideCustomTag { get; set; }
 
     /// <summary>
+    /// Gets the level <see cref="OutputStandard"/> writes the pointers to this record's notes at: one below the
+    /// record's own line.
+    /// </summary>
+    private protected virtual int NoteLevel => Level + 1;
+
+    /// <summary>
     /// Gets or sets the x reference identifier.
     /// </summary>
     /// <value>
@@ -781,15 +787,10 @@ public abstract class GedcomRecord
 
         if (notes != null)
         {
-            if (levelPlusOne == null)
-            {
-                levelPlusOne = (Level + 1).ToString();
-            }
-
             foreach (string noteID in Notes)
             {
                 sw.Write(Environment.NewLine);
-                sw.Write("{0} NOTE @{1}@", levelPlusOne, noteID);
+                sw.Write("{0} NOTE @{1}@", NoteLevel, noteID);
             }
         }
 

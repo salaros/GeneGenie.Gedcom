@@ -13,13 +13,16 @@ namespace GeneGenie.Gedcom;
 
 public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IEquatable<GedcomDate>
 {
-    // The calendar names GEDCOM 7 writes before a date, and the GEDCOM 5.5.1 escapes they stand for.
+    // The calendar names GEDCOM 7 writes before a date, and the GEDCOM 5.5.1 escapes they stand for. 7.0 has no
+    // ROMAN or UNKNOWN calendar, and the migration guide writes them as the extension calendars _ROMAN and _UNKNOWN.
     private static readonly (string Name, string Escape)[] Gedcom7Calendars =
     [
         ("GREGORIAN", "DGREGORIAN"),
         ("JULIAN", "DJULIAN"),
         ("HEBREW", "DHEBREW"),
         ("FRENCH_R", "DFRENCH R"),
+        ("_ROMAN", "DROMAN"),
+        ("_UNKNOWN", "DUNKNOWN"),
     ];
 
     // A GEDCOM 7 calendar name after a date keyword, as in FROM JULIAN 1 JAN 1700 or BEF FRENCH_R 1 VEND 8.
@@ -735,6 +738,17 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
         calendarInText = firstCalendar != null;
         DateType = DateTypeOf(firstCalendar ?? wholeDateCalendar);
 
+        // GEDCOM 7 can name a calendar, month or epoch with an extension tag, as in _CALENDAR 8 _MONTH 190 _EPOCH.
+        // The library can't convert such a date. A date that starts with one, and names no other calendar, is in an
+        // extension calendar, which stays in the text.
+        var hasExtensionTag = ExtensionTag().IsMatch(dataString);
+
+        if (hasExtensionTag && firstCalendar == null && wholeDateCalendar == null && ExtensionCalendar().IsMatch(dataString))
+        {
+            DateType = GedcomDateType.Unknown;
+            calendarInText = true;
+        }
+
         dateTime1 = null;
         dateTime2 = null;
 
@@ -742,14 +756,14 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
         partsParsed2 = 0;
 
         Date1 = dataString;
-        var calendar = CalendarOf(DateType);
+        var calendar = hasExtensionTag ? null : CalendarOf(DateType);
         var calendar2 = CalendarOf(DateTypeOf(secondCalendar ?? wholeDateCalendar));
 
         if (calendar == null)
         {
-            // .NET has no French Republican calendar, and GEDCOM 5.5.1 leaves the Roman and unknown
-            // calendars "for future definition", so the date is kept as text, with no DateTime to
-            // compare it by.
+            // .NET has no French Republican calendar, GEDCOM 5.5.1 leaves the Roman and unknown
+            // calendars "for future definition", and an extension calendar or month is defined
+            // elsewhere, so the date is kept as text, with no DateTime to compare it by.
             textAsParsed = textWithoutCalendar;
             return;
         }
@@ -998,6 +1012,14 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
     // The calendar escape after AND or TO that starts the second date of a period or range.
     [GeneratedRegex(@"\b(AND|TO) +@#(D[^@]*)@ *", RegexOptions.IgnoreCase)]
     private static partial Regex SecondDateCalendar();
+
+    // A GEDCOM 7 extension tag, such as _MONTH, as a word of a date.
+    [GeneratedRegex(@"(?:^|\s)_[A-Za-z0-9_]+(?=\s|$)")]
+    private static partial Regex ExtensionTag();
+
+    // A date that starts with a GEDCOM 7 extension tag followed by more of the date: its calendar, as in _CAL2 23 _MON2 88.
+    [GeneratedRegex(@"^_[A-Za-z0-9_]+\s+\S")]
+    private static partial Regex ExtensionCalendar();
 
     // A calendar escape such as @#DJULIAN@, or an at sign on its own.
     [GeneratedRegex("@#D[^@]*@|@")]
@@ -1259,7 +1281,11 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
                 // in presidents.ged with 29 FEB 1634/35
                 int daysInMonth = 0;
 
-                if (m > 0 && m <= 12 && y > 0 && y < 9999)
+                // A calendar converts only some years, such as 5343 to 5999 for .NET's Hebrew calendar. A year outside
+                // them is left to the DateTime below, which reports the date as not valid.
+                var isSupportedYear = y >= calendar.GetYear(calendar.MinSupportedDateTime) && y <= calendar.GetYear(calendar.MaxSupportedDateTime);
+
+                if (m > 0 && m <= 12 && isSupportedYear)
                 {
                     daysInMonth = calendar.GetDaysInMonth(y, m);
                     if (d > daysInMonth)

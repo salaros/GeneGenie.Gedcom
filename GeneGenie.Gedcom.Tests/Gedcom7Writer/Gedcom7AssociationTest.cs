@@ -39,4 +39,15 @@ public sealed class Gedcom7AssociationTest : IDisposable
 
         Assert.Equal(["1 ASSO @I2@", "2 ROLE OTHER", "3 PHRASE Honorary uncle"], Gedcom7Output.Structure(lines, "1 ASSO @I2@"));
     }
+
+    /// <summary>
+    /// A relation longer than the 25 characters 5.5.1 allows is still the whole phrase, with nothing left under ROLE.
+    /// </summary>
+    [Fact]
+    public void Long_relation_is_written_whole_in_the_phrase()
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 ASSO @I2@", "2 RELA Godparent of the bride at the christening", "0 @I2@ INDI");
+
+        Assert.Equal(["1 ASSO @I2@", "2 ROLE OTHER", "3 PHRASE Godparent of the bride at the christening"], Gedcom7Output.Structure(lines, "1 ASSO @I2@"));
+    }
 }

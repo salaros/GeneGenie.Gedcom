@@ -255,6 +255,20 @@ public sealed class Gedcom7ReaderTest : IDisposable
     }
 
     /// <summary>
+    /// 7.0 recommends starting a file with U+FEFF, the byte-order mark, which must not hide the header's version
+    /// from the reader, or the file would be read by 5.5.1 rules.
+    /// </summary>
+    [Fact]
+    public void File_that_starts_with_a_byte_order_mark_is_read_by_gedcom7_rules()
+    {
+        var path = files.Write(Gedcom7Files.Gedcom7("0 @I1@ INDI", "1 NAME John /Smith/", "2 NPFX one @@ two"), withBom: true);
+
+        var reader = GedcomRecordReader.CreateReader(path);
+
+        Assert.Equal("one @@ two", reader.Database.Individuals.Single().Names.Single().Prefix);
+    }
+
+    /// <summary>
     /// 7.0 sets no limit on the level of a line, so a structure nested deeper than 5.5.1's 99 levels loads.
     /// </summary>
     [Fact]

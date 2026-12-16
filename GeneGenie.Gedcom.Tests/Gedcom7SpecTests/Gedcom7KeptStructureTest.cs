@@ -74,7 +74,7 @@ public sealed class Gedcom7KeptStructureTest : IDisposable
     }
 
     /// <summary>
-    /// A note's translation stays under its note, which the 7.0 writer writes as a shared note record.
+    /// A note's translation stays under its note, which the 7.0 writer writes in place, as it was read.
     /// </summary>
     [Fact]
     public void Note_translation_is_written_back_under_its_note()
@@ -83,7 +83,7 @@ public sealed class Gedcom7KeptStructureTest : IDisposable
 
         var written = Gedcom7Output.FromDatabase(files, database);
 
-        Assert.Equal(["1 TRAN British English", "2 LANG en-GB"], Gedcom7Output.Structure(written, written.Single(line => line.EndsWith(" SNOTE American English", StringComparison.Ordinal))).Skip(1));
+        Assert.Equal(["1 NOTE American English", "2 TRAN British English", "3 LANG en-GB"], Gedcom7Output.Structure(written, "1 NOTE American English"));
     }
 
     /// <summary>

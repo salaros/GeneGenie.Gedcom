@@ -29,6 +29,12 @@ internal sealed class Gedcom7Node(string tag, string payload)
     public string Xref { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets a value indicating whether the payload was written as a pointer in the GEDCOM 5.5.1 text,
+    /// rather than as text that only looks like one.
+    /// </summary>
+    public bool HoldsPointer { get; set; }
+
+    /// <summary>
     /// Gets the substructures, in order.
     /// </summary>
     public List<Gedcom7Node> Children { get; } = [];

@@ -77,6 +77,51 @@ public sealed class Gedcom7RecordTest : IDisposable
     }
 
     /// <summary>
+    /// A shared note's text that looks like a pointer is still text, so its leading at sign is doubled (grammar.abnf,
+    /// lineStr).
+    /// </summary>
+    [Fact]
+    public void Note_text_shaped_like_a_pointer_has_its_leading_at_sign_doubled()
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 NOTE @N1@", "0 @N1@ NOTE @@x@@");
+
+        Assert.Contains("0 @N1@ SNOTE @@x@", lines);
+    }
+
+    /// <summary>
+    /// A CONT line holds text, so a leading at sign on it is doubled even when the line looks like a pointer.
+    /// </summary>
+    [Fact]
+    public void Cont_text_shaped_like_a_pointer_has_its_leading_at_sign_doubled()
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @S1@ SOUR", "1 TITL First", "2 CONT @@x@@");
+
+        Assert.Equal(["0 @S1@ SOUR", "1 TITL First", "2 CONT @@x@"], Gedcom7Output.Structure(lines, "0 @S1@ SOUR").Take(3));
+    }
+
+    /// <summary>
+    /// An extension's text that looks like a pointer is written as text, with its leading at sign doubled.
+    /// </summary>
+    [Fact]
+    public void Extension_text_shaped_like_a_pointer_has_its_leading_at_sign_doubled()
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 _HANDLE @@x@@");
+
+        Assert.Contains("1 _HANDLE @@x@", Gedcom7Output.Structure(lines, "0 @I1@ INDI"));
+    }
+
+    /// <summary>
+    /// An extension's pointer to a record stays a pointer.
+    /// </summary>
+    [Fact]
+    public void Extension_pointer_is_written_as_a_pointer()
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 _FRIEND @I2@", "0 @I2@ INDI");
+
+        Assert.Contains("1 _FRIEND @I2@", Gedcom7Output.Structure(lines, "0 @I1@ INDI"));
+    }
+
+    /// <summary>
     /// A 5.5.1 note record is a shared note in 7.0.
     /// </summary>
     [Fact]

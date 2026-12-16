@@ -19,6 +19,12 @@ public class GedcomChangeDate : GedcomDate
     {
     }
 
+    /// <summary>
+    /// Gets the level of a change date's notes. They belong to CHAN, beside its DATE (CHANGE_DATE in 5.5.1 and 7.0),
+    /// and the change date's level is the level of its DATE line.
+    /// </summary>
+    private protected override int NoteLevel => Level;
+
     /// <inheritdoc/>
     protected override void Changed()
     {

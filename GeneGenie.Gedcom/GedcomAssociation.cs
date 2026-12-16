@@ -103,7 +103,9 @@ public class GedcomAssociation : GedcomRecord, IComparable, IComparable<GedcomAs
             tw.Write(" RELA ");
 
             string line = Description.Replace("@", "@@");
-            if (line.Length > 25)
+
+            // 5.5.1 allows 25 characters; 7.0's PHRASE, which the 7.0 writer makes of RELA, has no limit.
+            if (line.Length > 25 && tw is not Parser.GedcomStreamWriter { IsForGedcom7Writer: true })
             {
                 Util.SplitText(tw, line, Level + 1, 25, 1, true);
             }

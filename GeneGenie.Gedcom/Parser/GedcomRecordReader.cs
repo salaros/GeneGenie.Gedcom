@@ -16,6 +16,9 @@ namespace GeneGenie.Gedcom.Parser;
 
 public class GedcomRecordReader
 {
+    // How far below a source citation the DATE in its DATA is: SOUR, then DATA, then DATE.
+    private const int DataDateDepth = 2;
+
     private GedcomParseState parseState;
 
     private XRefIndexedKeyCollection xrefCollection;
@@ -3229,9 +3232,14 @@ public class GedcomRecordReader
         {
             if (level == multimediaRecord.ParsingLevel + 2)
             {
-                // GEDCOM 5.5.1 puts TITL under FILE, beside FORM. It is not a child of FORM, so it
-                // arrives with the previous tag still set to FORM and used to be dropped.
-                if (tag == "TITL" && lineValueType == GedcomLineValueType.DataType)
+                // A CONT or CONC under a record-level TITL continues the title. GEDCOM 5.5.1 puts TITL under
+                // FILE, beside FORM. It is not a child of FORM, so it arrives with the previous tag still set
+                // to FORM and used to be dropped.
+                if (parseState.PreviousTag == "TITL" && tag is "CONT" or "CONC")
+                {
+                    multimediaRecord.Title += ContinuedText();
+                }
+                else if (tag == "TITL" && lineValueType == GedcomLineValueType.DataType)
                 {
                     if (multimediaRecord.Files.Count > 0)
                     {
@@ -3284,7 +3292,11 @@ public class GedcomRecordReader
             }
             else if (level == multimediaRecord.ParsingLevel + 3)
             {
-                if (parseState.PreviousTag == "FILE" && tag == "TYPE")
+                if (parseState.PreviousTag == "TITL" && tag is "CONT" or "CONC" && multimediaRecord.Files.Count > 0)
+                {
+                    multimediaRecord.Files[multimediaRecord.Files.Count - 1].Title += ContinuedText();
+                }
+                else if (parseState.PreviousTag == "FILE" && tag == "TYPE")
                 {
                     if (lineValueType == GedcomLineValueType.DataType)
                     {
@@ -3299,6 +3311,12 @@ public class GedcomRecordReader
             // shouldn't be here
             WarnUnknownTag();
         }
+    }
+
+    // The text a CONT or CONC line adds to the text above it: CONT starts a new line.
+    private string ContinuedText()
+    {
+        return (tag == "CONT" ? Environment.NewLine : string.Empty) + lineValue;
     }
 
     private void ReadNoteRecord()
@@ -4847,7 +4865,8 @@ public class GedcomRecordReader
                 if (tag == "DATE")
                 {
                     GedcomDate date = new GedcomDate(Database);
-                    date.Level = level;
+                    date.Level = sourceCitation.Level + DataDateDepth;
+                    date.ParsingLevel = level;
                     parseState.Records.Push(date);
                     sourceCitation.Date = date;
                     level++;
@@ -5442,7 +5461,11 @@ public class GedcomRecordReader
     private void AddSourceCitation(GedcomRecord record)
     {
         GedcomSourceCitation sourceCitation = new GedcomSourceCitation();
-        sourceCitation.Level = level;
+
+        // An inline note is written as a note record at level 0, so its citation is written one level below the
+        // record, while the citation's lines are still read at the level they have in the file.
+        sourceCitation.Level = record is GedcomNoteRecord ? record.Level + 1 : level;
+        sourceCitation.ParsingLevel = level;
         sourceCitation.Database = parseState.Database;
 
         if (lineValueType == GedcomLineValueType.PointerType)
@@ -5493,6 +5516,7 @@ public class GedcomRecordReader
             note.ParsingLevel = level;
             note.XRefID = Database.GenerateXref("NOTE");
             note.IsInsideCustomTag = customTagParents.Count > 0;
+            note.IsInline = true;
 
             if (lineValue != string.Empty)
             {
@@ -5726,6 +5750,9 @@ public class GedcomRecordReader
         {
             // A pointer to nothing, such as FAMC @VOID@, makes no link, but is written back with the lines under it.
             (not GedcomHeader, 1, _) when IsVoidPointer() => (current.CustomTags, true),
+
+            // The extension schema, which the 7.0 writer writes back for the extension tags in its output.
+            (GedcomHeader, 1, "SCHMA") => (current.CustomTags, true),
             (GedcomIndividualRecord, 1, "BAPL" or "CONL" or "ENDL" or "SLGC") => (current.CustomTags, false),
             (GedcomIndividualRecord, 1, "INIL") => (current.CustomTags, true),
             (GedcomIndividualRecord or GedcomFamilyRecord, 1, "NO") => (current.CustomTags, true),

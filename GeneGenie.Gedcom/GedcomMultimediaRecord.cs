@@ -14,6 +14,9 @@ namespace GeneGenie.Gedcom;
 
 public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaRecord>
 {
+    // The longest text a title line holds before the rest goes on a CONC line, as GedcomHeader writes its copyright.
+    private const int MaxLineValueLength = 248;
+
     private GedcomRecordList<GedcomMultimediaFile> files;
 
     private string title;
@@ -236,7 +239,7 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
                 sw.Write(Environment.NewLine);
                 sw.Write(levelPlusTwo);
                 sw.Write(" TITL ");
-                sw.Write(file.Title);
+                Util.SplitLineText(sw, file.Title, Level + 2, MaxLineValueLength);
             }
 
             if (file.IsPrimary)
@@ -260,7 +263,7 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" TITL ");
-            sw.Write(title);
+            Util.SplitLineText(sw, title, Level + 1, MaxLineValueLength);
         }
     }
 

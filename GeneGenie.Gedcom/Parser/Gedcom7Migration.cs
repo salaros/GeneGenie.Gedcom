@@ -11,46 +11,6 @@ namespace GeneGenie.Gedcom.Parser;
 /// </summary>
 internal static partial class Gedcom7Migration
 {
-    // The ROLE enumeration, by its values and by the names the specification gives them.
-    private static readonly Dictionary<string, string> Roles = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["CHIL"] = "CHIL",
-        ["Child"] = "CHIL",
-        ["CLERGY"] = "CLERGY",
-        ["FATH"] = "FATH",
-        ["Father"] = "FATH",
-        ["FRIEND"] = "FRIEND",
-        ["GODP"] = "GODP",
-        ["Godparent"] = "GODP",
-        ["HUSB"] = "HUSB",
-        ["Husband"] = "HUSB",
-        ["MOTH"] = "MOTH",
-        ["Mother"] = "MOTH",
-        ["MULTIPLE"] = "MULTIPLE",
-        ["NGHBR"] = "NGHBR",
-        ["Neighbor"] = "NGHBR",
-        ["Neighbour"] = "NGHBR",
-        ["OFFICIATOR"] = "OFFICIATOR",
-        ["OTHER"] = "OTHER",
-        ["PARENT"] = "PARENT",
-        ["SPOU"] = "SPOU",
-        ["Spouse"] = "SPOU",
-        ["WIFE"] = "WIFE",
-        ["WITN"] = "WITN",
-        ["Witness"] = "WITN",
-    };
-
-    private static readonly Dictionary<string, string> MediaTypes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["bmp"] = "image/bmp",
-        ["gif"] = "image/gif",
-        ["jpeg"] = "image/jpeg",
-        ["ole"] = "application/ole",
-        ["pcx"] = "image/vnd.zbrush.pcx",
-        ["tiff"] = "image/tiff",
-        ["wav"] = "audio/wav",
-    };
-
     // The GEDCOM 5.5.1 age words 7.0 removed, with the age the migration guide says each meant and a phrase
     // that keeps the word. STILLBORN isn't here: the guide asks for more than a new age for it.
     private static readonly Dictionary<string, (string Age, string Phrase)> AgeWords = new(StringComparer.OrdinalIgnoreCase)
@@ -104,12 +64,41 @@ internal static partial class Gedcom7Migration
                 MoveTitleUnderFiles(record);
             }
 
+            Gedcom7RequiredStructures.AddToRecord(record);
             MigrateSubstructures(record, sourceSystem);
+        }
+    }
+
+    /// <summary>
+    /// Migrates, in place, the header structures that need it: LANG, which is a language tag in 7.0, and the DATE of
+    /// the source data, which is an exact date and is left out when it can't be written as one.
+    /// </summary>
+    /// <param name="header">The 5.5.1 header.</param>
+    public static void MigrateHeader(Gedcom7Node header)
+    {
+        MigrateLanguages(header);
+
+        var sourceData = header.Children.Where(child => child.Tag == "SOUR")
+            .SelectMany(source => source.Children)
+            .Where(child => child.Tag == "DATA");
+
+        foreach (var data in sourceData)
+        {
+            data.Children.RemoveAll(child => child.Tag == "DATE" && !HasExactDate(data));
+
+            foreach (var date in data.Children.Where(child => child.Tag == "DATE"))
+            {
+                MigrateDate(date, isExact: true);
+            }
         }
     }
 
     private static void MigrateSubstructures(Gedcom7Node node, string sourceSystem)
     {
+        // A change date is an exact date (payloads.tsv: DATE-exact is type-Date#exact), which has no PHRASE, so a
+        // change date that can't be written as one is left out.
+        node.Children.RemoveAll(child => child.Tag == "CHAN" && !HasExactDate(child));
+
         if (node.Tag == "NAME")
         {
             node.Children.RemoveAll(child => IsNamePiece(child) && child.Payload.Trim().Length == 0);
@@ -121,11 +110,21 @@ internal static partial class Gedcom7Migration
             MigrateVariations(node);
         }
 
+        // 7.0 replaces RELA with ROLE, an enumeration where RELA was free text (migration guide, RELA).
+        foreach (var relation in node.Children.Where(child => child.Tag == "RELA"))
+        {
+            relation.Tag = "ROLE";
+        }
+
+        Gedcom7Enumerations.Migrate(node);
+        Gedcom7RequiredStructures.Add(node);
+        MigrateLanguages(node);
+
         foreach (var child in node.Children)
         {
             MigrateIdentifier(child, sourceSystem);
 
-            if (child.Tag == "NOTE" && Gedcom7Node.IsPointer(child.Payload))
+            if (child.Tag == "NOTE" && child.HoldsPointer)
             {
                 child.Tag = "SNOTE";
             }
@@ -135,38 +134,47 @@ internal static partial class Gedcom7Migration
                 MigrateAge(child);
             }
 
-            if (child.Tag == "RELA")
+            if (node.Tag == "OBJE" && child.Tag == "FILE")
             {
-                MigrateRelation(child);
+                child.Payload = Gedcom7MultimediaFiles.Url(child.Payload);
             }
 
-            if (node.Tag == "FILE" && child.Tag == "FORM" && MediaTypes.TryGetValue(child.Payload, out var mediaType))
+            if (node.Tag == "FILE" && child.Tag == "FORM")
             {
-                child.Payload = mediaType;
+                child.Payload = Gedcom7MultimediaFiles.MediaType(child.Payload);
             }
 
             if (child.Tag == "DATE")
             {
-                MigrateDate(child);
-            }
-
-            // 7.0 renamed two ordinance statuses (migration guide, LDS ordinance status).
-            if (node.Tag is "BAPL" or "CONL" or "ENDL" or "INIL" or "SLGC" or "SLGS" && child.Tag == "STAT")
-            {
-                child.Payload = child.Payload.Trim().ToUpperInvariant() switch
-                {
-                    "PRE-1970" => "PRE_1970",
-                    "DNS/CAN" => "DNS_CAN",
-                    _ => child.Payload,
-                };
-            }
-
-            if (IsEnumeration(node.Tag, child.Tag))
-            {
-                child.Payload = child.Payload.ToUpperInvariant();
+                // The DATE of a change date and of an ordinance's status is DATE-exact; FAMC.STAT has no DATE.
+                MigrateDate(child, isExact: node.Tag is "CHAN" or "STAT");
             }
 
             MigrateSubstructures(child, sourceSystem);
+        }
+    }
+
+    // LANG is a BCP 47 language tag in 7.0 (payloads.tsv: xsd:Language), where 5.5.1 named the language in English, as
+    // under a submitter and in the header. LANG has no PHRASE, so a name that has no tag is written as und, and a
+    // submitter, which can have notes, keeps the name in a NOTE.
+    private static void MigrateLanguages(Gedcom7Node node)
+    {
+        foreach (var language in node.Children.Where(child => child.Tag == "LANG").ToList())
+        {
+            var name = language.Payload.Trim();
+            var tag = Gedcom7Language.ToLanguageTag(name);
+
+            if (tag == null)
+            {
+                continue;
+            }
+
+            if (node.Tag == "SUBM" && tag == Gedcom7Language.Undetermined && !name.Equals(tag, StringComparison.OrdinalIgnoreCase))
+            {
+                node.Children.Add(new Gedcom7Node("NOTE", $"Language: {name}"));
+            }
+
+            language.Payload = tag;
         }
     }
 
@@ -237,20 +245,6 @@ internal static partial class Gedcom7Migration
         }
     }
 
-    private static void MigrateRelation(Gedcom7Node relation)
-    {
-        relation.Tag = "ROLE";
-
-        if (Roles.TryGetValue(relation.Payload.Trim(), out var role))
-        {
-            relation.Payload = role;
-            return;
-        }
-
-        relation.Children.Insert(0, new Gedcom7Node("PHRASE", relation.Payload));
-        relation.Payload = "OTHER";
-    }
-
     private static void MoveTitleUnderFiles(Gedcom7Node record)
     {
         var title = record.Children.Find(child => child.Tag == "TITL");
@@ -264,8 +258,16 @@ internal static partial class Gedcom7Migration
 
         foreach (var file in record.Children.Where(child => child.Tag == "FILE" && !child.Children.Exists(sub => sub.Tag == "TITL")))
         {
-            file.Children.Add(new Gedcom7Node("TITL", title.Payload));
+            file.Children.Add(Copy(title));
         }
+    }
+
+    // A copy of a structure with everything under it, such as a title with its CONT lines.
+    private static Gedcom7Node Copy(Gedcom7Node node)
+    {
+        var copy = new Gedcom7Node(node.Tag, node.Payload) { Xref = node.Xref, HoldsPointer = node.HoldsPointer };
+        copy.Children.AddRange(node.Children.Select(Copy));
+        return copy;
     }
 
     private static void MigrateIdentifier(Gedcom7Node node, string sourceSystem)
@@ -274,7 +276,7 @@ internal static partial class Gedcom7Migration
         var type = node.Tag switch
         {
             "AFN" => Terms + "AFN",
-            "RIN" when sourceSystem.Length > 0 => $"{Terms}RIN#{sourceSystem}",
+            "RIN" when sourceSystem.Length > 0 => $"{Terms}RIN#{UriFragment(sourceSystem)}",
             "RIN" => Terms + "RIN",
             "RFN" => Terms + "RFN",
             _ => null,
@@ -289,7 +291,7 @@ internal static partial class Gedcom7Migration
 
         if (node.Tag == "RFN" && colon > 0)
         {
-            type += "#" + node.Payload[..colon];
+            type += "#" + UriFragment(node.Payload[..colon]);
             node.Payload = node.Payload[(colon + 1)..];
         }
 
@@ -297,32 +299,72 @@ internal static partial class Gedcom7Migration
         node.Children.Insert(0, new Gedcom7Node("TYPE", type));
     }
 
-    private static void MigrateDate(Gedcom7Node date)
+    // EXID's TYPE is a URI (RFC 3986 URI-reference), so a character a fragment can't hold as it is (section 3.5) is
+    // percent-encoded, byte by byte in UTF-8 (sections 2.1 and 2.5), and a character it can hold is kept, because
+    // encoding it would give a different URI (section 6.2.2.2).
+    private static string UriFragment(string text)
     {
-        var written = date.Payload;
+        const string FragmentSymbols = "-._~!$&'()*+,;=:@/?";
+        var fragment = new StringBuilder();
 
-        // GEDCOM 7.0 moved a date phrase, written in brackets in 5.5.1, to a PHRASE line under the date, and has
-        // no INT: INT 1 JAN 1900 (New year's day) is 1 JAN 1900 with a phrase, and (Unknown) an empty date.
-        var interpreted = InterpretedDate().Match(written);
-        var phrase = interpreted.Success ? interpreted.Groups["phrase"].Value : null;
-
-        if (interpreted.Success)
+        foreach (var octet in Encoding.UTF8.GetBytes(text))
         {
-            written = interpreted.Groups["calendar"].Value + interpreted.Groups["date"].Value;
+            var character = (char)octet;
+
+            if (char.IsAsciiLetterOrDigit(character) || FragmentSymbols.Contains(character))
+            {
+                fragment.Append(character);
+            }
+            else
+            {
+                fragment.Append(CultureInfo.InvariantCulture, $"%{octet:X2}");
+            }
         }
 
-        date.Payload = CalendarKeywords(LaterOfDualYears(EarliestFirst(written)));
+        return fragment.ToString();
+    }
 
-        if (phrase != null)
+    // GEDCOM 7.0 moved a date phrase, written in brackets in 5.5.1, to a PHRASE line under the date, and has no INT:
+    // INT 1 JAN 1900 (New year's day) is 1 JAN 1900 with a phrase, and (Unknown) an empty date. A date that isn't
+    // written as 7.0 writes it, such as CIRCA 1910 or 30 JAN 1648/9, keeps its 5.5.1 text in a PHRASE under what 7.0
+    // can express of it, which is an empty date when it isn't a date at all (migration guide, Dual Dating). An exact
+    // date can't have a PHRASE.
+    private static void MigrateDate(Gedcom7Node date, bool isExact)
+    {
+        var written = date.Payload.Trim();
+        var interpreted = InterpretedDate().Match(written);
+        var phrase = interpreted.Success ? interpreted.Groups["phrase"].Value : null;
+        var text = interpreted.Success ? interpreted.Groups["calendar"].Value + interpreted.Groups["date"].Value : written;
+
+        var isDate = Gedcom7Dates.TryConvert(CalendarKeywords(LaterOfDualYears(text)), out var converted, out var isReworded);
+        date.Payload = isDate ? EarliestFirst(converted) : string.Empty;
+
+        if (!isDate || (phrase == null && (isReworded || DualYear().IsMatch(text))))
+        {
+            phrase = written;
+        }
+
+        if (!isExact && !string.IsNullOrEmpty(phrase))
         {
             date.Children.Insert(0, new Gedcom7Node("PHRASE", phrase));
         }
-        else if (DualYear().IsMatch(written))
-        {
-            date.Children.Insert(0, new Gedcom7Node("PHRASE", written));
-        }
     }
 
+    /// <summary>
+    /// Tells whether a structure's DATE, as it was read, can be written as an exact date (DATE-exact).
+    /// </summary>
+    /// <param name="node">The structure, such as a change date or an LDS ordinance.</param>
+    /// <returns><c>true</c> when the structure has a DATE that is a day, month and year in the Gregorian calendar.</returns>
+    internal static bool HasExactDate(Gedcom7Node node)
+    {
+        var date = node.Children.Find(child => child.Tag == "DATE");
+        return date != null
+            && Gedcom7Dates.TryConvert(CalendarKeywords(LaterOfDualYears(date.Payload.Trim())), out var converted, out _)
+            && Gedcom7Dates.IsExact(converted);
+    }
+
+    // 7.0 puts the earlier date of a BET date first (migrate.md, Date Ranges). The library's DateTime has no epoch,
+    // so a date before the common era is compared by its epoch, and two such dates by their years, later year first.
     private static string EarliestFirst(string date)
     {
         var and = date.IndexOf(" AND ", StringComparison.Ordinal);
@@ -332,21 +374,46 @@ internal static partial class Gedcom7Migration
             return date;
         }
 
-        var parsed = new GedcomDate();
-        parsed.ParseDateString(date);
+        var first = date[4..and];
+        var second = date[(and + 5)..];
+        var isFirstBce = first.EndsWith(" BCE", StringComparison.Ordinal);
+        var isSecondBce = second.EndsWith(" BCE", StringComparison.Ordinal);
+        bool isLaterFirst;
 
-        if (parsed.DateTime1 > parsed.DateTime2)
+        if (isFirstBce || isSecondBce)
         {
-            return $"BET {date[(and + 5)..]} AND {date[4..and]}";
+            isLaterFirst = isFirstBce && isSecondBce ? YearOf(first) < YearOf(second) : isSecondBce;
+        }
+        else
+        {
+            var parsed = new GedcomDate();
+            parsed.ParseDateString(date);
+            isLaterFirst = parsed.DateTime1 > parsed.DateTime2;
         }
 
-        return date;
+        return isLaterFirst ? $"BET {second} AND {first}" : date;
     }
 
+    // The year of a 7.0 date before the common era, the number in front of BCE.
+    private static int YearOf(string dateBeforeCommonEra)
+    {
+        var words = dateBeforeCommonEra.Split(' ');
+        return int.Parse(words[^2], CultureInfo.InvariantCulture);
+    }
+
+    // The later of a date's dual years, such as 1649 for 1648/9. Years before the common era count down, so there the
+    // later year is the first one: 1700 for 1700/01 B.C.
     private static string LaterOfDualYears(string date)
     {
+        var isBeforeCommonEra = BeforeCommonEra().IsMatch(date);
+
         return DualYear().Replace(date, match =>
         {
+            if (isBeforeCommonEra)
+            {
+                return match.Groups[1].Value;
+            }
+
             var year = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
             var digits = match.Groups[2].Value;
             var scale = (int)Math.Pow(10, digits.Length);
@@ -358,7 +425,10 @@ internal static partial class Gedcom7Migration
     [GeneratedRegex(@"\b(\d{3,4})/(\d{1,2})\b")]
     private static partial Regex DualYear();
 
-    [GeneratedRegex(@"^(?:(?<calendar>@#D[^@]+@ )?INT (?<date>.+?) )?\((?<phrase>.*)\)$")]
+    [GeneratedRegex(@"\s(?:B\.C\.|BCE)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex BeforeCommonEra();
+
+    [GeneratedRegex(@"^(?:(?<calendar>@#D[^@]+@ )?INT (?<date>.+?) )?\((?<phrase>.*)\)$", RegexOptions.IgnoreCase)]
     private static partial Regex InterpretedDate();
 
     private static string CalendarKeywords(string date)
@@ -369,16 +439,5 @@ internal static partial class Gedcom7Migration
         }
 
         return date;
-    }
-
-    private static bool IsEnumeration(string parentTag, string tag)
-    {
-        return (parentTag, tag) switch
-        {
-            (_, "PEDI" or "RESN" or "MEDI") => true,
-            ("FAMC", "STAT") => true,
-            ("NAME", "TYPE") => true,
-            _ => false,
-        };
     }
 }

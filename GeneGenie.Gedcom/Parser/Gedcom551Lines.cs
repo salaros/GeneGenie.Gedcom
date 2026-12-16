@@ -68,8 +68,9 @@ internal static class Gedcom551Lines
 
         var tagAndPayload = rest.Split(' ', 2);
         var payload = tagAndPayload.Length > 1 ? tagAndPayload[1] : string.Empty;
+        var holdsPointer = Gedcom7Node.IsPointer(payload.TrimEnd(' '));
 
-        if (Gedcom7Node.IsPointer(payload.TrimEnd(' ')))
+        if (holdsPointer)
         {
             payload = payload.TrimEnd(' ');
         }
@@ -78,6 +79,6 @@ internal static class Gedcom551Lines
             payload = payload.Replace("@@", "@", StringComparison.Ordinal);
         }
 
-        return (level, new Gedcom7Node(tagAndPayload[0], payload) { Xref = xref });
+        return (level, new Gedcom7Node(tagAndPayload[0], payload) { Xref = xref, HoldsPointer = holdsPointer });
     }
 }

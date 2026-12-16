@@ -40,6 +40,21 @@ public class GedcomNoteRecord : GedcomRecord, IEquatable<GedcomNoteRecord>
     }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the note belongs in the one structure that holds it, as a NOTE with
+    /// its text in place, rather than being a note record that structures point to. The reader sets it for a NOTE
+    /// with text, in a 5.5.1 or a 7.0 file; a note record, and a note created in code, are records unless this is set.
+    /// The GEDCOM 7.0 writer writes an inline note as NOTE in place, and a note record as a shared note record (SNOTE).
+    /// The GEDCOM 5.5.1 writer writes every note as a note record with a pointer to it, as before.
+    /// </summary>
+    /// <remarks>
+    /// An inline note is still a record in <see cref="GedcomDatabase"/>, so the structure that holds it lists its
+    /// <see cref="GedcomRecord.XRefID"/> in <see cref="GedcomRecord.Notes"/>. The 7.0 writer writes it as a shared note
+    /// record after all when more than one structure points to it, or when it has a REFN, RIN or unique id, which a
+    /// NOTE in place can't hold. Its change date is left out, since the holder's change date already takes it.
+    /// </remarks>
+    public bool IsInline { get; set; }
+
+    /// <summary>
     /// Gets or sets the parsed text. HACK.
     /// </summary>
     public StringBuilder ParsedText { get; set; }

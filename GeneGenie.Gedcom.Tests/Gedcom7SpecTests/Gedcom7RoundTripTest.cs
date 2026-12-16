@@ -138,6 +138,32 @@ public sealed class Gedcom7RoundTripTest : IDisposable
         Assert.Contains("2 AGE 59d", lines);
     }
 
+    /// <summary>
+    /// The header's copyright statement exists in 5.5.1 too, as HEAD.COPR, so it survives.
+    /// </summary>
+    [Fact]
+    public void Header_copyright_is_kept()
+    {
+        var database = GedcomRecordReader.CreateReader(files.Write(Gedcom7Files.WithHeader(["1 COPR copyright statement"], [])), replaceXRefs: false).Database;
+
+        var lines = Save(database);
+
+        Assert.Contains("1 COPR copyright statement", lines);
+    }
+
+    /// <summary>
+    /// 5.5.1 has no SCHMA, so the extension schema of a 7.0 file is left out of a 5.5.1 file.
+    /// </summary>
+    [Fact]
+    public void Extension_schema_is_left_out()
+    {
+        var database = GedcomRecordReader.CreateReader(files.Write(Gedcom7Files.WithHeader(["1 SCHMA", "2 TAG _SKYPEID http://xmlns.com/foaf/0.1/skypeID"], ["0 @I1@ INDI", "1 _SKYPEID example.person"])), replaceXRefs: false).Database;
+
+        var lines = Save(database);
+
+        Assert.DoesNotContain("1 SCHMA", lines);
+    }
+
     private GedcomDatabase Read(params string[] lines)
     {
         return GedcomRecordReader.CreateReader(files.Write(Gedcom7Files.Gedcom7(lines)), replaceXRefs: false).Database;

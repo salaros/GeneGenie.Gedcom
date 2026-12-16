@@ -35,6 +35,19 @@ public static class Gedcom7Output
     }
 
     /// <summary>
+    /// Reads a GEDCOM 7.0 file and writes it again with <see cref="Gedcom7RecordWriter"/>, so a test can check that
+    /// what a 7.0 file holds comes back out.
+    /// </summary>
+    /// <param name="files">Where to keep the temporary files.</param>
+    /// <param name="headerLines">Lines that follow 0 HEAD and the GEDC structure, at level 1 or below.</param>
+    /// <param name="recordLines">The lines that follow the header.</param>
+    /// <returns>Every line of the 7.0 file written.</returns>
+    public static string[] FromGedcom7(TempGedcomFiles files, string[] headerLines, params string[] recordLines)
+    {
+        return FromGedcom551File(files, Gedcom7SpecTests.Gedcom7Files.WithHeader(headerLines, recordLines));
+    }
+
+    /// <summary>
     /// Writes a database as 7.0 lines.
     /// </summary>
     /// <param name="files">Where to keep the temporary files.</param>

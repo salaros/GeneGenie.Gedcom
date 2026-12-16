@@ -18,9 +18,9 @@ namespace GeneGenie.Gedcom;
 /// them back together.
 /// </para>
 /// <para>
-/// A GEDCOM 7.0 file's standard structures that the library has no property for, such as EXID, NO, CREA and the
-/// individual LDS ordinances, are kept the same way, so they are written back too. GEDCOM 5.5.1 can't hold some
-/// of them, such as EXID, and those are left out when the file is saved as 5.5.1.
+/// A GEDCOM 7.0 file's standard structures that the library has no property for, such as EXID, NO, CREA, the
+/// individual LDS ordinances and the header's SCHMA, are kept the same way, so they are written back too. GEDCOM
+/// 5.5.1 can't hold some of them, such as EXID, and those are left out when the file is saved as 5.5.1.
 /// </para>
 /// </remarks>
 public class GedcomCustomTag
