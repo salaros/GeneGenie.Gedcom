@@ -1,0 +1,247 @@
+// <copyright file="Gedcom7Enumerations.cs" company="GeneGenie.com">
+// Copyright (c) GeneGenie.com. All Rights Reserved.
+// Licensed under the GNU Affero General Public License v3.0. See LICENSE in the project root for license information.
+// </copyright>
+
+namespace GeneGenie.Gedcom.Parser;
+
+/// <summary>
+/// Writes the payload of every GEDCOM 7.0 structure whose payload is an enumeration (enumerations.tsv) as a value
+/// of its enumeration set (enumerationsets.tsv), where 5.5.1 had free text or other spellings.
+/// </summary>
+internal static partial class Gedcom7Enumerations
+{
+    private const string Other = "OTHER";
+
+    // The names the migration guide maps to ROLE values (RELA: Witness becomes WITN).
+    private static readonly Dictionary<string, string> RoleNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Child"] = "CHIL",
+        ["Father"] = "FATH",
+        ["Godparent"] = "GODP",
+        ["Husband"] = "HUSB",
+        ["Mother"] = "MOTH",
+        ["Neighbor"] = "NGHBR",
+        ["Neighbour"] = "NGHBR",
+        ["Spouse"] = "SPOU",
+        ["Witness"] = "WITN",
+    };
+
+    // The two ordinance statuses 7.0 renamed (migration guide, Ordinance Status Values).
+    private static readonly Dictionary<string, string> OrdinanceStatusNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["DNS/CAN"] = "DNS_CAN",
+        ["PRE-1970"] = "PRE_1970",
+    };
+
+    private static readonly string[] Events =
+    [
+        "ADOP", "BAPM", "BARM", "BASM", "BIRT", "BLES", "BURI", "CENS", "CHR", "CHRA", "CONF", "CREM", "DEAT", "EMIG",
+        "FCOM", "GRAD", "IMMI", "NATU", "ORDN", "PROB", "RETI", "WILL", "ANUL", "DIV", "DIVF", "ENGA", "MARB", "MARC",
+        "MARL", "MARR", "MARS",
+    ];
+
+    private static readonly string[] EventsAndAttributes =
+    [
+        .. Events, "NCHI", "RESI", "FACT", "EVEN", "CAST", "DSCR", "EDUC", "IDNO", "NATI", "NMR", "OCCU", "PROP", "RELI",
+        "SSN", "TITL",
+    ];
+
+    // The sets, from enumerationsets.tsv. A set with OTHER writes a value it doesn't have as OTHER with a PHRASE.
+    // ADOP and the event a citation is cited from have no OTHER, but have a PHRASE, so they write BOTH, which the
+    // reader also takes an unknown ADOP for, and EVEN, a generic event. A citation's EVEN holds one event type, so a
+    // 5.5.1 list there is written as its first event type. SEX follows the migration guide (SEX
+    // Values). The other sets without OTHER have no PHRASE either, so their structure is replaced by a NOTE.
+    private static readonly Enumeration Adoptions = new(["HUSB", "WIFE", "BOTH"], "BOTH");
+    private static readonly Enumeration CitedEvents = new(EventsAndAttributes, "EVEN") { TakesFirstOfList = true };
+    private static readonly Enumeration ChildStatuses = new(["CHALLENGED", "DISPROVEN", "PROVEN"], Unlisted: null);
+    private static readonly Enumeration EventsNotHappened = new(Events, Unlisted: null);
+    private static readonly Enumeration Media = new(
+        ["AUDIO", "BOOK", "CARD", "ELECTRONIC", "FICHE", "FILM", "MAGAZINE", "MANUSCRIPT", "MAP", "NEWSPAPER", "PHOTO", "TOMBSTONE", "VIDEO", Other],
+        Other);
+
+    private static readonly Enumeration NameTypes = new(["AKA", "BIRTH", "IMMIGRANT", "MAIDEN", "MARRIED", "PROFESSIONAL", Other], Other);
+    private static readonly Enumeration OrdinanceStatuses = new(
+        ["BIC", "CANCELED", "CHILD", "COMPLETED", "EXCLUDED", "DNS", "DNS_CAN", "INFANT", "PRE_1970", "STILLBORN", "SUBMITTED", "UNCLEARED"],
+        Unlisted: null)
+    {
+        Renames = OrdinanceStatusNames,
+    };
+
+    private static readonly Enumeration Pedigrees = new(["ADOPTED", "BIRTH", "FOSTER", "SEALING", Other], Other);
+    private static readonly Enumeration Qualities = new(["0", "1", "2", "3"], Unlisted: null);
+    private static readonly Enumeration RecordedEvents = new(EventsAndAttributes, Unlisted: null) { IsList = true };
+    private static readonly Enumeration Restrictions = new(["CONFIDENTIAL", "LOCKED", "PRIVACY"], Unlisted: null) { IsList = true };
+    private static readonly Enumeration Roles = new(
+        ["CHIL", "CLERGY", "FATH", "FRIEND", "GODP", "HUSB", "MOTH", "MULTIPLE", "NGHBR", "OFFICIATOR", "PARENT", "SPOU", "WIFE", "WITN", Other],
+        Other)
+    {
+        Renames = RoleNames,
+    };
+
+    private static readonly Enumeration Sexes = new(["M", "F", "X", "U"], "U") { ByFirstLetter = true };
+
+    /// <summary>
+    /// Tells whether a tag is one of the events of an individual or a family, whose payload is Y or nothing in 7.0
+    /// (payloads.tsv: Y|&lt;NULL&gt;).
+    /// </summary>
+    /// <param name="tag">The tag of a substructure of an individual or a family.</param>
+    /// <returns>True if the tag is an event's.</returns>
+    public static bool IsEvent(string tag)
+    {
+        return Events.Contains(tag);
+    }
+
+    /// <summary>
+    /// Writes the enumeration payloads of a structure's substructures as 7.0 values.
+    /// </summary>
+    /// <param name="parent">The structure, whose substructures are changed or replaced in place.</param>
+    public static void Migrate(Gedcom7Node parent)
+    {
+        for (var i = 0; i < parent.Children.Count; i++)
+        {
+            var set = SetOf(parent.Tag, parent.Children[i].Tag);
+
+            if (set != null)
+            {
+                parent.Children[i] = set.Migrate(parent.Children[i]);
+            }
+        }
+    }
+
+    // The set a structure's payload is from (enumerations.tsv), by the structure's tag and the tag it is under.
+    private static Enumeration SetOf(string parentTag, string tag)
+    {
+        return (parentTag, tag) switch
+        {
+            ("FAMC", "ADOP") => Adoptions,
+            ("FAMC", "STAT") => ChildStatuses,
+            ("BAPL" or "CONL" or "ENDL" or "INIL" or "SLGC" or "SLGS", "STAT") => OrdinanceStatuses,
+            ("INDI" or "FAM", "NO") => EventsNotHappened,
+            ("INDI", "SEX") => Sexes,
+            ("NAME", "TYPE") => NameTypes,
+            ("SOUR", "EVEN") => CitedEvents,
+            ("DATA", "EVEN") => RecordedEvents,
+            (_, "MEDI") => Media,
+            (_, "PEDI") => Pedigrees,
+            (_, "QUAY") => Qualities,
+            (_, "RESN") => Restrictions,
+            (_, "ROLE") => Roles,
+            _ => null,
+        };
+    }
+
+    // An extension tag is a valid value of any set (gedcom-2-data-types.md, Enumeration).
+    [GeneratedRegex("^_[A-Z0-9_]+$")]
+    private static partial Regex ExtensionTag();
+
+    /// <summary>
+    /// An enumeration set, and what is written for a value it doesn't have.
+    /// </summary>
+    /// <param name="Values">The set's values.</param>
+    /// <param name="Unlisted">
+    /// The value written, with the 5.5.1 text in a PHRASE, for a value the set doesn't have; <c>null</c> to replace
+    /// the structure with a NOTE holding the text.
+    /// </param>
+    private sealed record Enumeration(string[] Values, string Unlisted)
+    {
+        /// <summary>
+        /// Gets the 5.5.1 names of values, which the migration guide maps to the 7.0 values.
+        /// </summary>
+        public Dictionary<string, string> Renames { get; init; } = [];
+
+        /// <summary>
+        /// Gets a value indicating whether the payload is a list of values with commas between them (type-List#Enum).
+        /// </summary>
+        public bool IsList { get; init; }
+
+        /// <summary>
+        /// Gets a value indicating whether a 5.5.1 list of values, where 7.0 has one value (type-Enum), is written as
+        /// the first value in the list that the set has, with the whole list in a PHRASE.
+        /// </summary>
+        public bool TakesFirstOfList { get; init; }
+
+        /// <summary>
+        /// Gets a value indicating whether a value the set doesn't have is written as its first letter when the set
+        /// has that letter, and with no PHRASE, as the migration guide says for SEX.
+        /// </summary>
+        public bool ByFirstLetter { get; init; }
+
+        /// <summary>
+        /// Writes a structure's payload as a value of the set.
+        /// </summary>
+        /// <param name="structure">The structure.</param>
+        /// <returns>The structure, or the NOTE that replaces it.</returns>
+        public Gedcom7Node Migrate(Gedcom7Node structure)
+        {
+            var text = structure.Payload.Trim();
+            var values = IsList ? Items(text) : [text];
+
+            // An empty payload has no text to keep, and the structure may hold more, such as DATA.EVEN's DATE.
+            if (values.All(value => value.Length == 0))
+            {
+                return structure;
+            }
+
+            var migrated = values.Select(Value).ToList();
+
+            if (!migrated.Contains(null))
+            {
+                structure.Payload = string.Join(", ", migrated);
+                return structure;
+            }
+
+            var description = Description(text);
+            var firstOfList = TakesFirstOfList ? Items(text).Select(Value).FirstOrDefault(value => value != null) : null;
+
+            if (firstOfList == null && Unlisted == null)
+            {
+                return new Gedcom7Node("NOTE", description);
+            }
+
+            structure.Payload = firstOfList ?? Unlisted;
+
+            if (!ByFirstLetter && !structure.Children.Exists(child => child.Tag == "PHRASE"))
+            {
+                structure.Children.Insert(0, new Gedcom7Node("PHRASE", description));
+            }
+
+            return structure;
+        }
+
+        private static string[] Items(string list)
+        {
+            return list.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        // 5.5.1 writes a role that isn't one of its own as a descriptor in brackets (ROLE_IN_EVENT). The brackets
+        // are its syntax, not part of the text.
+        private static string Description(string text)
+        {
+            return text.Length > 2 && text[0] == '(' && text[^1] == ')' ? text[1..^1].Trim() : text;
+        }
+
+        private string Value(string text)
+        {
+            if (ExtensionTag().IsMatch(text))
+            {
+                return text;
+            }
+
+            var description = Description(text);
+            var folded = description.ToUpperInvariant();
+
+            if (Values.Contains(folded))
+            {
+                return folded;
+            }
+
+            if (Renames.TryGetValue(description, out var renamed))
+            {
+                return renamed;
+            }
+
+            return ByFirstLetter && folded.Length > 0 && Values.Contains(folded[..1]) ? folded[..1] : null;
+        }
+    }
+}

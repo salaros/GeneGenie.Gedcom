@@ -74,6 +74,22 @@ public sealed class GedcomNameWithoutSlashesTest : IDisposable
         Assert.Equal("Roe", name.Surname);
     }
 
+    /// <summary>
+    /// GEDCOM 5.5.1 allows a NAME_PERSONAL with no slashes, so writing the name back must not add an empty surname
+    /// that the file didn't have.
+    /// </summary>
+    [Fact]
+    public void Name_without_slashes_is_written_back_without_slashes()
+    {
+        var path = files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", "1 NAME Dukak Bey"));
+        var database = GedcomRecordReader.CreateReader(path).Database;
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(database, output);
+
+        Assert.Contains("1 NAME Dukak Bey", File.ReadAllLines(output));
+    }
+
     private static GedcomName ReadName(string path)
     {
         return GedcomRecordReader.CreateReader(path).Database.Individuals.Single().Names.Single();

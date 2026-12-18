@@ -106,6 +106,18 @@ public class GedcomRecordWriter
     }
 
     /// <summary>
+    /// Writes the GEDCOM 5.5.1 that <see cref="Gedcom7RecordWriter"/> migrates: the same as
+    /// <see cref="OutputGedcom(GedcomDatabase, Stream)"/>, except that a name writes only the name pieces that were given.
+    /// </summary>
+    /// <param name="database">The database to output.</param>
+    /// <param name="stream">The stream to write to, which is left open.</param>
+    internal static void OutputGedcomForMigration(GedcomDatabase database, Stream stream)
+    {
+        using var writer = new GedcomStreamWriter(stream, new UTF8Encoding(), 1024, true) { IsForGedcom7Writer = true };
+        new GedcomRecordWriter().Write(database, writer);
+    }
+
+    /// <summary>
     /// Outputs the currently set GedcomDatabase to the currently set file.
     /// </summary>
     public void WriteGedcom()

@@ -1,0 +1,92 @@
+// <copyright file="Gedcom7LineWriter.cs" company="GeneGenie.com">
+// Copyright (c) GeneGenie.com. All Rights Reserved.
+// Licensed under the GNU Affero General Public License v3.0. See LICENSE in the project root for license information.
+// </copyright>
+
+namespace GeneGenie.Gedcom.Parser;
+
+/// <summary>
+/// Writes lines that follow the line grammar of FamilySearch GEDCOM 7.0: <c>Level D [Xref D] Tag [D LineVal] EOL</c>,
+/// in UTF-8, the only encoding 7.0 allows.
+/// </summary>
+internal sealed class Gedcom7LineWriter(Stream stream) : IDisposable
+{
+    // The substructures whose payload is a pointer (payloads.tsv); a family's HUSB and WIFE point to individuals,
+    // but the HUSB and WIFE under a family event have no payload.
+    private static readonly HashSet<string> PointerTags = ["ALIA", "ANCI", "ASSO", "CHIL", "DESI", "FAMC", "FAMS", "OBJE", "REPO", "SNOTE", "SOUR", "SUBM"];
+
+    private readonly StreamWriter writer = new(stream, new UTF8Encoding(false), bufferSize: -1, leaveOpen: true) { NewLine = "\n" };
+
+    /// <summary>
+    /// Writes U+FEFF, the byte-order mark, which 7.0 says should be the first character of a file, to show other
+    /// programs that it is UTF-8.
+    /// </summary>
+    public void ByteOrderMark()
+    {
+        writer.Write('\uFEFF');
+    }
+
+    /// <summary>
+    /// Writes one line with no payload.
+    /// </summary>
+    /// <param name="level">The line's level.</param>
+    /// <param name="tag">The line's tag.</param>
+    public void Line(int level, string tag)
+    {
+        writer.WriteLine($"{level} {tag}");
+    }
+
+    /// <summary>
+    /// Writes one line with a text payload.
+    /// </summary>
+    /// <param name="level">The line's level.</param>
+    /// <param name="tag">The line's tag.</param>
+    /// <param name="payload">The payload.</param>
+    public void Line(int level, string tag, string payload)
+    {
+        writer.WriteLine($"{level} {tag} {payload}");
+    }
+
+    /// <summary>
+    /// Writes a structure and, below it, its substructures.
+    /// </summary>
+    /// <param name="level">The structure's level.</param>
+    /// <param name="node">The structure.</param>
+    public void Structure(int level, Gedcom7Node node)
+    {
+        Structure(level, node, parentTag: string.Empty);
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        writer.Dispose();
+    }
+
+    // A payload is written as a pointer only in a structure whose payload is one. An extension's payload type
+    // isn't known, so for an extension the 5.5.1 text decides.
+    private static bool IsPointerStructure(string parentTag, string tag)
+    {
+        return tag.StartsWith('_') || PointerTags.Contains(tag) || (parentTag == "FAM" && tag is "HUSB" or "WIFE");
+    }
+
+    private void Structure(int level, Gedcom7Node node, string parentTag)
+    {
+        var xref = node.Xref.Length > 0 ? $"@{node.Xref}@ " : string.Empty;
+        var payload = node.Payload;
+        var isPointer = level > 0 && node.HoldsPointer && IsPointerStructure(parentTag, node.Tag);
+
+        if (payload.StartsWith('@') && !isPointer)
+        {
+            payload = "@" + payload;
+        }
+
+        payload = payload.Length > 0 ? $" {payload}" : string.Empty;
+        writer.WriteLine($"{level} {xref}{node.Tag}{payload}");
+
+        foreach (var child in node.Children)
+        {
+            Structure(level + 1, child, node.Tag);
+        }
+    }
+}

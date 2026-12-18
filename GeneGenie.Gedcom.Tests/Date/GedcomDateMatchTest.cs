@@ -27,6 +27,25 @@ public class GedcomDateMatchTest
         Assert.Equal(expectedMatch, matched, 1);
     }
 
+    /// <summary>
+    /// ABT and EST both say a date isn't exact, so a date written with one is as similar to the same date written
+    /// with the other as it was when ABT was read as an estimate.
+    /// </summary>
+    /// <param name="dateAText">The first date.</param>
+    /// <param name="dateBText">The date it is compared with.</param>
+    [Theory]
+    [InlineData("ABT 1900", "EST 1900")]
+    [InlineData("EST 1900", "ABT 1900")]
+    public void About_and_estimated_dates_of_the_same_year_match(string dateAText, string dateBText)
+    {
+        var dateA = CreateDate(dateAText);
+        var dateB = CreateDate(dateBText);
+
+        var matched = dateA.CalculateSimilarityScore(dateB);
+
+        Assert.Equal(100m, matched);
+    }
+
     private static GedcomDate CreateDate(string dateText)
     {
         var date = new GedcomDate();

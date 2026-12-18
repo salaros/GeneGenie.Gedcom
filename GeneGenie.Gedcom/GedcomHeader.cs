@@ -13,6 +13,10 @@ namespace GeneGenie.Gedcom;
 
 public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
 {
+    // The longest value the writer puts on a line before it continues the text on a CONC line, as elsewhere in the
+    // library; GEDCOM 5.5.1 allows 255 characters on a whole line.
+    private const int MaxLineValueLength = 248;
+
     private GedcomNoteRecord contentDescription;
 
     private string submitterXRefID;
@@ -404,6 +408,13 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
         sw.Write(Environment.NewLine);
         sw.Write("1 FILE {0}", Filename);
 
+        if (!string.IsNullOrEmpty(Copyright))
+        {
+            sw.Write(Environment.NewLine);
+            sw.Write("1 COPR ");
+            Util.SplitLineText(sw, Copyright, Level + 1, MaxLineValueLength);
+        }
+
         if (ContentDescription != null)
         {
             ContentDescription.Output(sw);
@@ -433,6 +444,9 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
             sw.Write(Environment.NewLine);
             sw.Write($"1 SUBM @{submitterXRefID}@");
         }
+
+        // The lines kept from a GEDCOM 7.0 file's header, such as its SCHMA, which only the 7.0 writer writes.
+        OutputCustomTags(sw, Level + 1);
     }
 
     /// <summary>

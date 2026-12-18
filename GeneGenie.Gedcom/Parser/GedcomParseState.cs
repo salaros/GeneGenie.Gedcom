@@ -24,7 +24,7 @@ public class GedcomParseState
         Records = new Stack<GedcomRecord>();
         Database = new GedcomDatabase();
 
-        // max level of 99, pre alloc size of stack
+        // GEDCOM 5.5.1 allows levels up to 99, so pre alloc the stack and pool for that many
         PreviousTags = new Stack<GedcomTagLevel>(100);
 
         pairPool = new GedcomTagLevel[100];
@@ -114,26 +114,22 @@ public class GedcomParseState
     /// </summary>
     /// <param name="name">The name.</param>
     /// <param name="level">The level.</param>
-    /// <exception cref="Exception">Only 99 levels supported, as per GEDCOM spec.</exception>
     public void AddPreviousTag(string name, int level)
     {
-        if (level > 99)
+        // GEDCOM 7.0 has no level limit, so a level past the pool gets a pair of its own
+        GedcomTagLevel pair;
+        if (level >= 0 && level < pairPool.Length)
         {
-            throw new Exception("Only 99 levels supported, as per GEDCOM spec");
+            pair = pairPool[level] ??= new GedcomTagLevel();
         }
         else
         {
-            GedcomTagLevel pair = pairPool[level];
-            if (pair == null)
-            {
-                pair = new GedcomTagLevel();
-                pairPool[level] = pair;
-            }
-
-            pair.Name = name;
-            pair.Level = level;
-
-            PreviousTags.Push(pair);
+            pair = new GedcomTagLevel();
         }
+
+        pair.Name = name;
+        pair.Level = level;
+
+        PreviousTags.Push(pair);
     }
 }

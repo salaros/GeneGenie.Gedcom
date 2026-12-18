@@ -242,5 +242,10 @@ public class GedcomIndividualEvent : GedcomEvent
         {
             Age.Output(sw, Level + 1);
         }
+        else
+        {
+            // GEDCOM 7.0 allows an empty AGE with only a PHRASE under it, which the reader keeps whole.
+            OutputGedcom7LinesUnder(sw, "AGE", null, Level + 1);
+        }
     }
 }

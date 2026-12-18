@@ -12,9 +12,16 @@ namespace GeneGenie.Gedcom;
 /// <see cref="GedcomDatabase.UserDefinedRecords"/>.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The lines under a custom tag are kept as read, whether or not their own tags are custom. A long value
 /// may be split over CONC and CONT lines, which stay in <see cref="Children"/>; <see cref="Text"/> joins
 /// them back together.
+/// </para>
+/// <para>
+/// A GEDCOM 7.0 file's standard structures that the library has no property for, such as EXID, NO, CREA, the
+/// individual LDS ordinances and the header's SCHMA, are kept the same way, so they are written back too. GEDCOM
+/// 5.5.1 can't hold some of them, such as EXID, and those are left out when the file is saved as 5.5.1.
+/// </para>
 /// </remarks>
 public class GedcomCustomTag
 {
@@ -30,7 +37,22 @@ public class GedcomCustomTag
     public bool IsPointer { get; set; }
 
     /// <summary>
-    /// Gets or sets the tag, such as _APID.
+    /// Gets or sets a value indicating whether only GEDCOM 7.0 has this line where it is, such as a PHRASE or an
+    /// EXID read from a 7.0 file. It and the lines under it are written only for the GEDCOM 7.0 writer, as GEDCOM
+    /// 5.5.1 can't hold them.
+    /// </summary>
+    internal bool IsGedcom7Only { get; set; }
+
+    /// <summary>
+    /// Gets or sets, for a GEDCOM 7.0 void pointer such as <c>CHIL @VOID@</c>, how many of its record's values with
+    /// the same tag, such as the family's children, were read before it, so the record writes it in that place among
+    /// them, as 7.0 keeps the order of structures with the same tag. Null for a line written with the record's other
+    /// custom tags.
+    /// </summary>
+    internal int? SameTagPosition { get; set; }
+
+    /// <summary>
+    /// Gets or sets the tag, such as _APID, or EXID for a structure kept from a GEDCOM 7.0 file.
     /// </summary>
     public string Tag { get; set; }
 
@@ -73,6 +95,11 @@ public class GedcomCustomTag
     /// <param name="level">The level to write this line at.</param>
     internal void Output(TextWriter sw, int level)
     {
+        if (IsGedcom7Only && sw is not Parser.GedcomStreamWriter { IsForGedcom7Writer: true })
+        {
+            return;
+        }
+
         sw.Write(Environment.NewLine);
         sw.Write(level.ToString());
         sw.Write(" ");

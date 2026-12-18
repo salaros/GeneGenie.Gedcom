@@ -14,6 +14,9 @@ namespace GeneGenie.Gedcom;
 
 public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRecord>
 {
+    // The most languages 5.5.1 gives a submitter (LANGUAGE_PREFERENCE {0:3}); 7.0 gives any number.
+    private const int MaxGedcom551Languages = 3;
+
     private string name;
     private GedcomAddress address;
     private List<string> languagePreferences;
@@ -111,7 +114,9 @@ public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRec
     }
 
     /// <summary>
-    /// Gets or sets the language preferences.
+    /// Gets or sets the languages the submitter prefers to receive data in, most preferred first. A GEDCOM 5.5.1 file
+    /// names up to 3 languages in English, and a 7.0 file gives any number as language tags, such as en or ja. Every
+    /// language read is kept; the GEDCOM 5.5.1 writer writes the first 3, and the 7.0 writer writes them all.
     /// </summary>
     /// <value>
     /// The language preferences.
@@ -228,15 +233,19 @@ public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRec
             Address.Output(sw, Level + 1);
         }
 
-        foreach (string languagePreference in LanguagePreferences)
+        var languagePreferences = LanguagePreferences.Where(languagePreference => !string.IsNullOrEmpty(languagePreference));
+
+        if (sw is not Parser.GedcomStreamWriter { IsForGedcom7Writer: true })
         {
-            if (!string.IsNullOrEmpty(languagePreference))
-            {
-                sw.Write(Environment.NewLine);
-                sw.Write(levelPlusOne);
-                sw.Write(" LANG ");
-                sw.Write(languagePreference);
-            }
+            languagePreferences = languagePreferences.Take(MaxGedcom551Languages);
+        }
+
+        foreach (var languagePreference in languagePreferences)
+        {
+            sw.Write(Environment.NewLine);
+            sw.Write(levelPlusOne);
+            sw.Write(" LANG ");
+            sw.Write(languagePreference);
         }
 
         if (!string.IsNullOrEmpty(RegisteredRFN))

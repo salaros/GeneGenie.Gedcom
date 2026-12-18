@@ -14,6 +14,9 @@ namespace GeneGenie.Gedcom;
 
 public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaRecord>
 {
+    // The longest text a title line holds before the rest goes on a CONC line, as GedcomHeader writes its copyright.
+    private const int MaxLineValueLength = 248;
+
     private GedcomRecordList<GedcomMultimediaFile> files;
 
     private string title;
@@ -184,10 +187,21 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
     /// <summary>
     /// Outputs this instance as a GEDCOM record.
     /// </summary>
+    /// <remarks>
+    /// The restriction notice is written only by the GEDCOM 7.0 writer: 5.5.1's MULTIMEDIA_RECORD has no RESN.
+    /// </remarks>
     /// <param name="sw">The writer to output to.</param>
     public override void Output(TextWriter sw)
     {
         base.Output(sw);
+
+        if (RestrictionNotice != GedcomRestrictionNotice.None && sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true })
+        {
+            sw.Write(Environment.NewLine);
+            sw.Write(Level + 1);
+            sw.Write(" RESN ");
+            sw.Write(RestrictionNoticeList(sw) ?? RestrictionNotice.ToString().ToLower());
+        }
 
         string levelPlusOne = null;
         string levelPlusTwo = null;
@@ -222,12 +236,15 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
                 sw.Write("Unknown");
             }
 
+            // The medium goes under FORM: 5.5.1 calls it TYPE (SOURCE_MEDIA_TYPE), 7.0 calls it MEDI.
             if (!string.IsNullOrEmpty(file.SourceMediaType))
             {
                 sw.Write(Environment.NewLine);
-                sw.Write(levelPlusTwo);
-                sw.Write(" MEDI ");
+                sw.Write(Level + 3);
+                sw.Write(sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } ? " MEDI " : " TYPE ");
                 sw.Write(file.SourceMediaType);
+
+                OutputGedcom7LinesUnder(sw, $"MEDI {file.Filename}", file.SourceMediaType, Level + 4);
             }
 
             // GEDCOM 5.5.1 file-level title, written beside FORM under FILE.
@@ -236,7 +253,7 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
                 sw.Write(Environment.NewLine);
                 sw.Write(levelPlusTwo);
                 sw.Write(" TITL ");
-                sw.Write(file.Title);
+                Util.SplitLineText(sw, file.Title, Level + 2, MaxLineValueLength);
             }
 
             if (file.IsPrimary)
@@ -245,6 +262,9 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
                 sw.Write(levelPlusTwo);
                 sw.Write(" _PRIM Y");
             }
+
+            // A GEDCOM 7.0 file's TRAN, kept as read.
+            OutputGedcom7LinesUnder(sw, $"FILE {file.Filename}", file.Filename, Level + 2);
         }
 
         // The record-level title (GEDCOM 5.5) is kept separately from each file's title (GEDCOM 5.5.1).
@@ -260,7 +280,7 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" TITL ");
-            sw.Write(title);
+            Util.SplitLineText(sw, title, Level + 1, MaxLineValueLength);
         }
     }
 

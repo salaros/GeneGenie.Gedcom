@@ -33,10 +33,33 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
     // upon setting the name
     private string surname;
 
+    // The surname text between the NAME slashes, kept as read when SURN lists the same surname with commas.
+    private string surnameAsNameText;
+
     private string surnameSoundex;
     private string firstnameSoundex;
 
     private StringBuilder builtName;
+
+    // The name pieces that were given, by a piece line in the file or by calling code, rather than derived from
+    // the NAME value; one bit for each piece, as the *Piece constants below. Assigning a new Name makes every
+    // piece it derives again a derived one, even if the file or calling code gave that piece before.
+    private int givenPieces;
+
+    // True while the Name setter derives the pieces from the NAME value.
+    private bool derivingPieces;
+
+    // The NAME value as it was read or set, which is written as it is, since the pieces may not hold all of its text,
+    // such as a nickname in quotes or the lack of a surname. Null once calling code changes a piece, so the value
+    // written is then built from the pieces.
+    private string nameAsSet;
+
+    private const int PrefixPiece = 1;
+    private const int GivenPiece = 2;
+    private const int NickPiece = 4;
+    private const int SurnamePrefixPiece = 8;
+    private const int SurnamePiece = 16;
+    private const int SuffixPiece = 32;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GedcomName"/> class.
@@ -76,11 +99,17 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
     }
 
     /// <summary>
-    /// Gets or sets the name.
+    /// Gets or sets the name as a NAME line gives it, with the surname between slashes. Setting it splits it into the
+    /// pieces, such as <see cref="Given"/> and <see cref="Surname"/>; getting it builds it from them.
     /// </summary>
     /// <value>
-    /// The name.
+    /// The name built from its pieces.
     /// </value>
+    /// <remarks>
+    /// A NAME value can hold text the pieces don't, such as a nickname in quotes, or no slashes when there is no
+    /// surname. So the NAME line is written with the value as it was read or set, until a piece is changed in code;
+    /// it is then written with the value built from the pieces.
+    /// </remarks>
     public string Name
     {
         get
@@ -102,99 +131,106 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             // parts are non null
             if ((!IsSet && !string.IsNullOrEmpty(value)) || (value != Name))
             {
-                string name = value;
+                derivingPieces = true;
 
-                name = name is null ? string.Empty : name.Trim();
+                try
+                {
+                    string name = value;
 
-                int surnameStartPos = name.IndexOf("/");
-                int surnameLength = 0;
-                if (surnameStartPos == -1)
-                {
-                    // GEDCOM marks the surname with slashes, so a name without them has none and is all given
-                    // name. Taking the last word as the surname split names such as Dukak Bey (issue #142).
-                    Surname = string.Empty;
-                    surnameStartPos = name.Length;
-                }
-                else
-                {
-                    int surnameEndPos = name.IndexOf("/", surnameStartPos + 1);
-                    if (surnameEndPos == -1)
+                    name = name is null ? string.Empty : name.Trim();
+
+                    int surnameStartPos = name.IndexOf("/");
+                    int surnameLength = 0;
+                    if (surnameStartPos == -1)
                     {
-                        surnameLength = name.Length - surnameStartPos - 1;
-                        Surname = Database.NameCollection[name, surnameStartPos + 1, surnameLength];
+                        // GEDCOM marks the surname with slashes, so a name without them has none and is all given
+                        // name. Taking the last word as the surname split names such as Dukak Bey (issue #142).
+                        Surname = string.Empty;
+                        surnameStartPos = name.Length;
                     }
                     else
                     {
-                        surnameLength = surnameEndPos - surnameStartPos - 1;
-                        Surname = Database.NameCollection[name, surnameStartPos + 1, surnameLength];
-                    }
-                }
-
-                if (surnameStartPos != -1)
-                {
-                    // given is everything up to the surname, not right
-                    // but will do for now
-                    Given = Database.NameCollection[name, 0, surnameStartPos];
-
-                    // prefix is foo.  e.g.  Prof.  Dr.  Lt. Cmd.
-                    // strip it from the given name
-                    // prefix must be > 2 chars so we avoid initials
-                    // being treated as prefixes
-                    int l = given.IndexOf(".");
-                    int n = given.IndexOf(" ");
-                    if (l > 2)
-                    {
-                        if (n != -1 && l < n)
+                        int surnameEndPos = name.IndexOf("/", surnameStartPos + 1);
+                        if (surnameEndPos == -1)
                         {
-                            int o = l;
-                            int p = n;
-
-                            do
-                            {
-                                l = o;
-                                n = p;
-
-                                o = given.IndexOf(".", o + 1);
-                                p = given.IndexOf(" ", p + 1);
-                            }
-                            while (o != -1 && (p != -1 && o < p));
-
-                            Prefix = Database.NameCollection[given, 0, l + 1];
-                            Given = Database.NameCollection[given, l + 1, given.Length - l - 1];
+                            surnameLength = name.Length - surnameStartPos - 1;
+                            Surname = Database.NameCollection[name, surnameStartPos + 1, surnameLength];
+                        }
+                        else
+                        {
+                            surnameLength = surnameEndPos - surnameStartPos - 1;
+                            Surname = Database.NameCollection[name, surnameStartPos + 1, surnameLength];
                         }
                     }
 
-                    // get surname prefix, everything before the last space
-                    // is part of the surname prefix
-                    int m = surname.LastIndexOf(" ");
-                    if (m != -1)
+                    if (surnameStartPos != -1)
                     {
-                        SurnamePrefix = Database.NameCollection[surname, 0, m];
-                        Surname = Database.NameCollection[surname, m + 1, surname.Length - m - 1];
-                    }
-                    else
-                    {
-                        SurnamePrefix = string.Empty;
-                    }
+                        // given is everything up to the surname, not right
+                        // but will do for now
+                        Given = Database.NameCollection[name, 0, surnameStartPos];
 
-                    // TODO: anything after surname is suffix, again not right
-                    // but works for now
-                    int offset = surnameStartPos + 1 + surnameLength + 1;
-                    if (!string.IsNullOrEmpty(surnamePrefix))
-                    {
-                        offset += surnamePrefix.Length + 1;
-                    }
+                        // prefix is foo.  e.g.  Prof.  Dr.  Lt. Cmd.
+                        // strip it from the given name
+                        // prefix must be > 2 chars so we avoid initials
+                        // being treated as prefixes
+                        int l = given.IndexOf(".");
+                        int n = given.IndexOf(" ");
+                        if (l > 2)
+                        {
+                            if (n != -1 && l < n)
+                            {
+                                int o = l;
+                                int p = n;
 
-                    if (offset < name.Length)
-                    {
-                        Suffix = Database.NameCollection[name, offset, name.Length - offset];
-                    }
-                    else
-                    {
-                        Suffix = string.Empty;
+                                do
+                                {
+                                    l = o;
+                                    n = p;
+
+                                    o = given.IndexOf(".", o + 1);
+                                    p = given.IndexOf(" ", p + 1);
+                                }
+                                while (o != -1 && (p != -1 && o < p));
+
+                                Prefix = Database.NameCollection[given, 0, l + 1];
+                                Given = Database.NameCollection[given, l + 1, given.Length - l - 1];
+                            }
+                        }
+
+                        // get surname prefix, everything before the last space
+                        // is part of the surname prefix
+                        int m = surname.LastIndexOf(" ");
+                        if (m != -1)
+                        {
+                            SurnamePrefix = Database.NameCollection[surname, 0, m];
+                            Surname = Database.NameCollection[surname, m + 1, surname.Length - m - 1];
+                        }
+                        else
+                        {
+                            SurnamePrefix = string.Empty;
+                        }
+
+                        // TODO: anything after surname is suffix, again not right
+                        // but works for now. The surname's length already counts its prefix.
+                        int offset = surnameStartPos + 1 + surnameLength + 1;
+
+                        if (offset < name.Length)
+                        {
+                            Suffix = Database.NameCollection[name, offset, name.Length - offset];
+                        }
+                        else
+                        {
+                            Suffix = string.Empty;
+                        }
                     }
                 }
+                finally
+                {
+                    derivingPieces = false;
+                }
             }
+
+            nameAsSet = value;
         }
     }
 
@@ -276,9 +312,13 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
 
         set
         {
+            NotePieceSource(SurnamePiece);
+
             if (surname != value)
             {
                 surname = value;
+                ForgetNameAsSet();
+                surnameAsNameText = null;
                 surnameSoundex = Util.GenerateSoundex(surname);
                 builtName = null;
                 Changed();
@@ -323,9 +363,12 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
 
         set
         {
+            NotePieceSource(PrefixPiece);
+
             if (prefix != value)
             {
                 prefix = value;
+                ForgetNameAsSet();
                 builtName = null;
                 Changed();
             }
@@ -347,9 +390,12 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
 
         set
         {
+            NotePieceSource(GivenPiece);
+
             if (given != value)
             {
                 given = value;
+                ForgetNameAsSet();
                 firstnameSoundex = Util.GenerateSoundex(given);
                 builtName = null;
                 Changed();
@@ -372,9 +418,13 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
 
         set
         {
+            NotePieceSource(SurnamePrefixPiece);
+
             if (surnamePrefix != value)
             {
                 surnamePrefix = value;
+                ForgetNameAsSet();
+                surnameAsNameText = null;
                 builtName = null;
                 Changed();
             }
@@ -396,9 +446,12 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
 
         set
         {
+            NotePieceSource(SuffixPiece);
+
             if (suffix != value)
             {
                 suffix = value;
+                ForgetNameAsSet();
                 builtName = null;
                 Changed();
             }
@@ -420,9 +473,12 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
 
         set
         {
+            NotePieceSource(NickPiece);
+
             if (value != nick)
             {
                 nick = value;
+                ForgetNameAsSet();
                 Changed();
             }
         }
@@ -477,6 +533,12 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             base.ChangeDate = value;
         }
     }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the reader is setting the pieces a file gives on the lines under the
+    /// NAME, which don't change the NAME value read.
+    /// </summary>
+    internal bool IsReadingPieceLines { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether this is the individuals preferred name.
@@ -718,7 +780,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
         sw.Write(Environment.NewLine);
         sw.Write(Level.ToString());
         sw.Write(" NAME ");
-        sw.Write(Name);
+        sw.Write(string.IsNullOrEmpty(nameAsSet) ? Name : nameAsSet);
 
         string levelPlusOne = null;
         string levelPlusTwo = null;
@@ -735,15 +797,18 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             sw.Write(" TYPE ");
             string line = Type.Replace("@", "@@");
             sw.Write(line);
+            OutputGedcom7LinesUnder(sw, "TYPE", Type, Level + 2);
         }
 
-        // Gedcom 5.5.5 spec says to always output these fields, even if blank.
-        OutputNamePart(sw, "NPFX", Prefix, Level + 1);
-        OutputNamePart(sw, "GIVN", Given, Level + 1);
-        OutputNamePart(sw, "NICK", Nick, Level + 1);
-        OutputNamePart(sw, "SPFX", SurnamePrefix, Level + 1);
-        OutputNamePart(sw, "SURN", Surname, Level + 1);
-        OutputNamePart(sw, "NSFX", Suffix, Level + 1);
+        // Gedcom 5.5.5 spec says to always output these fields, even if blank. The GEDCOM 7.0 writer migrates
+        // only the pieces that were given, not those derived from the NAME value.
+        var onlyGivenPieces = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+        OutputNamePart(sw, "NPFX", Prefix, Level + 1, onlyGivenPieces, PrefixPiece);
+        OutputNamePart(sw, "GIVN", Given, Level + 1, onlyGivenPieces, GivenPiece);
+        OutputNamePart(sw, "NICK", Nick, Level + 1, onlyGivenPieces, NickPiece);
+        OutputNamePart(sw, "SPFX", SurnamePrefix, Level + 1, onlyGivenPieces, SurnamePrefixPiece);
+        OutputNamePart(sw, "SURN", Surname, Level + 1, onlyGivenPieces, SurnamePiece);
+        OutputNamePart(sw, "NSFX", Suffix, Level + 1, onlyGivenPieces, SuffixPiece);
 
         OutputStandard(sw);
 
@@ -761,18 +826,18 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
 
             foreach (GedcomVariation variation in PhoneticVariations)
             {
+                sw.Write(Environment.NewLine);
                 sw.Write(levelPlusOne);
                 sw.Write(" FONE ");
                 string line = variation.Value.Replace("@", "@@");
                 sw.Write(line);
-                sw.Write(Environment.NewLine);
                 if (!string.IsNullOrEmpty(variation.VariationType))
                 {
+                    sw.Write(Environment.NewLine);
                     sw.Write(levelPlusTwo);
                     sw.Write(" TYPE ");
                     line = variation.VariationType.Replace("@", "@@");
                     sw.Write(line);
-                    sw.Write(Environment.NewLine);
                 }
             }
         }
@@ -791,30 +856,59 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
 
             foreach (GedcomVariation variation in RomanizedVariations)
             {
+                sw.Write(Environment.NewLine);
                 sw.Write(levelPlusOne);
                 sw.Write(" ROMN ");
                 string line = variation.Value.Replace("@", "@@");
                 sw.Write(variation.Value);
-                sw.Write(Environment.NewLine);
                 if (!string.IsNullOrEmpty(variation.VariationType))
                 {
+                    sw.Write(Environment.NewLine);
                     sw.Write(levelPlusTwo);
                     sw.Write(" TYPE ");
                     line = variation.VariationType.Replace("@", "@@");
                     sw.Write(line);
-                    sw.Write(Environment.NewLine);
                 }
             }
         }
     }
 
-    private void OutputNamePart(TextWriter sw, string tagName, string tagValue, int level)
+    private void OutputNamePart(TextWriter sw, string tagName, string tagValue, int level, bool onlyGivenPieces, int piece)
     {
+        if (onlyGivenPieces && (givenPieces & piece) == 0)
+        {
+            return;
+        }
+
         sw.Write(Environment.NewLine);
         sw.Write(level.ToString());
         sw.Write(" " + tagName + " ");
         var line = tagValue.Replace("@", "@@");
         sw.Write(line);
+    }
+
+    // A piece changed by calling code no longer matches the NAME value read or set, so the value is built from the
+    // pieces from then on.
+    private void ForgetNameAsSet()
+    {
+        if (!derivingPieces && !IsReadingPieceLines)
+        {
+            nameAsSet = null;
+        }
+    }
+
+    // A piece set while the Name setter derives the pieces is derived; one set at any other time, by the reader
+    // from a piece line or by calling code, is given, even when it has the value the NAME value gave it.
+    private void NotePieceSource(int piece)
+    {
+        if (derivingPieces)
+        {
+            givenPieces &= ~piece;
+        }
+        else
+        {
+            givenPieces |= piece;
+        }
     }
 
     private StringBuilder BuildName()
@@ -872,15 +966,22 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
         }
 
         name.Append("/");
-        if (!string.IsNullOrEmpty(surnamePrefix))
+        if (surnameAsNameText != null)
         {
-            name.Append(surnamePrefix);
-            name.Append(" ");
+            name.Append(surnameAsNameText);
         }
-
-        if (!string.IsNullOrEmpty(surname))
+        else
         {
-            name.Append(surname);
+            if (!string.IsNullOrEmpty(surnamePrefix))
+            {
+                name.Append(surnamePrefix);
+                name.Append(" ");
+            }
+
+            if (!string.IsNullOrEmpty(surname))
+            {
+                name.Append(surname);
+            }
         }
 
         name.Append("/");
@@ -901,5 +1002,38 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
         }
 
         return name;
+    }
+
+    /// <summary>
+    /// Takes a SURN piece that lists, with commas, the same surname the NAME line shows. GEDCOM 5.5.1 separates
+    /// the parts of a name piece with commas, so SURN "Hernandez, Martinez" is the surname of NAME
+    /// "Juan /Hernandez Martinez/". The SURN list becomes the surname, no part of it is kept as a surname prefix,
+    /// and the NAME line keeps the surname text as it was read.
+    /// </summary>
+    /// <param name="surnamePiece">The SURN value.</param>
+    /// <returns><c>true</c> if the SURN value lists the NAME surname and was taken; otherwise <c>false</c>.</returns>
+    internal bool TrySetSurnameListedOnNameLine(string surnamePiece)
+    {
+        if (string.IsNullOrEmpty(surnamePiece) || !surnamePiece.Contains(','))
+        {
+            return false;
+        }
+
+        var nameText = string.IsNullOrEmpty(surnamePrefix) ? surname : surnamePrefix + " " + surname;
+        if (!NameParts(surnamePiece).SequenceEqual(NameParts(nameText), StringComparer.Ordinal))
+        {
+            return false;
+        }
+
+        SurnamePrefix = string.Empty;
+        Surname = surnamePiece;
+        surnameAsNameText = nameText;
+        builtName = null;
+        return true;
+    }
+
+    private static string[] NameParts(string text)
+    {
+        return (text ?? string.Empty).Split([',', ' '], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
     }
 }
