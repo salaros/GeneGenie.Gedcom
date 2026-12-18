@@ -130,4 +130,20 @@ public sealed class GedcomAgeTest : IDisposable
 
         Assert.Contains("2 AGE 0y 0m 0d", File.ReadAllLines(output));
     }
+
+    /// <summary>
+    /// GEDCOM 5.5.1 has no weeks (AGE_AT_EVENT gives only years, months and days), so weeks set in code are saved as
+    /// days, 7 to a week.
+    /// </summary>
+    [Fact]
+    public void Age_given_weeks_in_code_is_saved_as_days()
+    {
+        var database = GedcomRecordReader.CreateReader(files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", "1 NAME Jane /Doe/", "1 DEAT"))).Database;
+        database.Individuals.Single().Death.Age = new GedcomAge { Weeks = 2 };
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(database, output);
+
+        Assert.Contains("2 AGE 14d", File.ReadAllLines(output));
+    }
 }

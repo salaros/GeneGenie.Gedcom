@@ -85,32 +85,45 @@ public sealed class Gedcom7AgeTest : IDisposable
     }
 
     /// <summary>
-    /// Days set in code to a number other than the days an age in weeks comes to replace its weeks, so the age is
-    /// written in the days set.
+    /// The days of an age are its days besides its weeks (grammar.abnf, <c>ageDuration</c>), so days set in code on an
+    /// age in weeks are written after the weeks, not in place of them.
     /// </summary>
     [Fact]
-    public void Age_in_weeks_given_other_days_in_code_is_written_in_days()
+    public void Age_in_weeks_given_days_in_code_is_written_in_weeks_and_days()
     {
         var database = GedcomRecordReader.CreateReader(files.Write(Gedcom7SpecTests.Gedcom7Files.Gedcom7("0 @I1@ INDI", "1 DEAT", "2 AGE 3w")), replaceXRefs: false).Database;
-        database.Individuals.Single().Death.Age.Days = 22;
+        database.Individuals.Single().Death.Age.Days = 2;
 
         var lines = Gedcom7Output.FromDatabase(files, database);
 
-        Assert.Contains("2 AGE 22d", lines);
+        Assert.Contains("2 AGE 3w 2d", lines);
     }
 
     /// <summary>
-    /// Days set in code to the days an age in weeks already comes to, seven to a week, don't change the age, so it is
-    /// still written in weeks.
+    /// 7.0 ages have weeks (grammar.abnf, <c>weeks = Integer %x77</c>), so weeks set in code are written as weeks.
     /// </summary>
     [Fact]
-    public void Age_in_weeks_given_the_same_days_in_code_is_written_in_weeks()
+    public void Age_given_weeks_in_code_is_written_in_weeks()
     {
-        var database = GedcomRecordReader.CreateReader(files.Write(Gedcom7SpecTests.Gedcom7Files.Gedcom7("0 @I1@ INDI", "1 DEAT", "2 AGE 3w")), replaceXRefs: false).Database;
-        database.Individuals.Single().Death.Age.Days = 21;
+        var database = GedcomRecordReader.CreateReader(files.Write(Gedcom7SpecTests.Gedcom7Files.Gedcom7("0 @I1@ INDI", "1 DEAT")), replaceXRefs: false).Database;
+        database.Individuals.Single().Death.Age = new GedcomAge { Weeks = 2 };
 
         var lines = Gedcom7Output.FromDatabase(files, database);
 
-        Assert.Contains("2 AGE 3w", lines);
+        Assert.Contains("2 AGE 2w", lines);
+    }
+
+    /// <summary>
+    /// Weeks set in code to -1, for no weeks, take the weeks out of an age in weeks, so only its days are written.
+    /// </summary>
+    [Fact]
+    public void Age_in_weeks_given_no_weeks_in_code_is_written_without_them()
+    {
+        var database = GedcomRecordReader.CreateReader(files.Write(Gedcom7SpecTests.Gedcom7Files.Gedcom7("0 @I1@ INDI", "1 DEAT", "2 AGE 3w 2d")), replaceXRefs: false).Database;
+        database.Individuals.Single().Death.Age.Weeks = -1;
+
+        var lines = Gedcom7Output.FromDatabase(files, database);
+
+        Assert.Contains("2 AGE 2d", lines);
     }
 }

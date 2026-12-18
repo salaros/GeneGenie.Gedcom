@@ -23,9 +23,6 @@ public class GedcomAge
     private int months = -1;
     private int days = -1;
 
-    // The weeks a GEDCOM 7.0 age gives, which the GEDCOM 7.0 writer writes back as weeks. GEDCOM 5.5.1 has no weeks, so
-    // Days counts them as days, seven to a week, and the GEDCOM 5.5.1 writer writes them in the days; days then holds
-    // only the days the age gives besides its weeks. -1 when the age gives no weeks.
     private int weeks = -1;
 
     // The GEDCOM 5.5.1 age word (CHILD, INFANT or STILLBORN) the age was read from, written back in place
@@ -77,7 +74,7 @@ public class GedcomAge
     {
         get
         {
-            return equality == 0 && years == 0 && months == 0 && Days == 0;
+            return equality == 0 && years == 0 && months == 0 && TotalDays() == 0;
         }
     }
 
@@ -146,23 +143,44 @@ public class GedcomAge
     }
 
     /// <summary>
-    /// Gets or sets the day portion of the individual's age. The weeks a GEDCOM 7.0 age gives are counted here as days,
-    /// seven to a week, so <c>1w 30d</c> gives 37. Setting a different number of days drops the weeks, and the age is
-    /// then written in days.
+    /// Gets or sets the week portion of the individual's age, between its months and days, as a GEDCOM 7.0 age can give
+    /// it. -1 when the age gives no weeks. GEDCOM 5.5.1 has no weeks, so the GEDCOM 5.5.1 writer writes them as days,
+    /// 7 to a week, together with <see cref="Days"/>.
+    /// </summary>
+    public int Weeks
+    {
+        get
+        {
+            return weeks;
+        }
+
+        set
+        {
+            if (value != weeks)
+            {
+                weeks = value;
+                word = null;
+                Changed();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets the day portion of the individual's age, besides any <see cref="Weeks"/>, so <c>1w 30d</c> gives 30
+    /// and <c>3w</c> gives -1.
     /// </summary>
     public int Days
     {
         get
         {
-            return weeks == -1 ? days : (weeks * DaysPerWeek) + Math.Max(days, 0);
+            return days;
         }
 
         set
         {
-            if (value != Days)
+            if (value != days)
             {
                 days = value;
-                weeks = -1;
                 word = null;
                 Changed();
             }
@@ -328,7 +346,7 @@ public class GedcomAge
                 age.Years = year;
                 age.Months = month;
                 age.Days = day;
-                age.weeks = week;
+                age.Weeks = week;
             }
         }
 
@@ -390,9 +408,9 @@ public class GedcomAge
                     tw.Write("d");
                 }
             }
-            else if (Days != -1)
+            else if (TotalDays() != -1)
             {
-                tw.Write(Days.ToString());
+                tw.Write(TotalDays().ToString());
                 tw.Write("d");
             }
         }
@@ -441,5 +459,12 @@ public class GedcomAge
             ChangeDate.Date1 = now.ToString("dd MMM yyyy");
             ChangeDate.Time = now.ToString("hh:mm:ss");
         }
+    }
+
+    // The days the age gives in all, counting its weeks as days, 7 to a week, as GEDCOM 5.5.1, which has no weeks,
+    // writes them. -1 when the age gives neither weeks nor days.
+    private int TotalDays()
+    {
+        return weeks == -1 ? days : (weeks * DaysPerWeek) + Math.Max(days, 0);
     }
 }

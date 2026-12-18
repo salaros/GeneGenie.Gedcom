@@ -38,18 +38,35 @@ public class Gedcom7AgeTypeTest
     }
 
     /// <summary>
-    /// 7.0 added weeks: <c>weeks = Integer %x77</c>. Days counts them as days, seven to a week, as 5.5.1 (which has no
-    /// weeks) writes them; the 7.0 writer still writes them as weeks. -1 means the age gives no years or no months.
+    /// 7.0 added weeks, between months and days: <c>weeks = Integer %x77</c>. -1 means the age gives no weeks.
+    /// </summary>
+    /// <param name="payload">The AGE payload.</param>
+    /// <param name="weeks">The weeks the age gives.</param>
+    [Theory]
+    [InlineData("8w", 8)]
+    [InlineData("8w 3d", 8)]
+    [InlineData("35y 11m 2w 1d", 2)]
+    [InlineData("35y 11m 21d", -1)]
+    public void Weeks_are_read(string payload, int weeks)
+    {
+        var age = GedcomAge.Parse(payload, new GedcomDatabase());
+
+        Assert.Equal(weeks, age.Weeks);
+    }
+
+    /// <summary>
+    /// The weeks of a 7.0 age are a part of its own, as in <c>ageDuration = years [D months] [D weeks] [D days]</c>, so
+    /// they are not counted in the years, months or days. -1 means the age gives none of that part.
     /// </summary>
     /// <param name="payload">The AGE payload.</param>
     /// <param name="years">The years the age gives.</param>
     /// <param name="months">The months the age gives.</param>
-    /// <param name="days">The days the age gives, with its weeks.</param>
+    /// <param name="days">The days the age gives besides its weeks.</param>
     [Theory]
-    [InlineData("8w", -1, -1, 56)]
-    [InlineData("8w 3d", -1, -1, 59)]
-    [InlineData("35y 11m 2w 1d", 35, 11, 15)]
-    public void Age_with_weeks_is_read(string payload, int years, int months, int days)
+    [InlineData("8w", -1, -1, -1)]
+    [InlineData("8w 3d", -1, -1, 3)]
+    [InlineData("35y 11m 2w 1d", 35, 11, 1)]
+    public void Years_months_and_days_besides_the_weeks_are_read(string payload, int years, int months, int days)
     {
         var age = GedcomAge.Parse(payload, new GedcomDatabase());
 
