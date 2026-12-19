@@ -192,4 +192,19 @@ public sealed class Gedcom7NameTest : IDisposable
             ["1 NAME Lt. Cmndr. Joseph \"John\" /de Allen/ jr.", "2 NPFX Lt. Cmndr.", "2 GIVN Joseph", "2 NICK John", "2 SPFX de", "2 SURN Allen", "2 NSFX jr."],
             Gedcom7Output.Structure(lines, "1 NAME Lt. Cmndr. Joseph \"John\" /de Allen/ jr."));
     }
+
+    /// <summary>
+    /// The library gives a name made in code its own change date, which 5.5.1's writer puts in a CHAN under the NAME.
+    /// 7.0 allows CHAN only under a record (substructures.tsv), so the name is written without it.
+    /// </summary>
+    [Fact]
+    public void Change_date_of_a_name_is_left_out()
+    {
+        var database = new GedcomDatabase();
+        _ = new GedcomIndividualRecord(database, "Smith");
+
+        var lines = Gedcom7Output.FromDatabase(files, database);
+
+        Assert.Equal(["1 NAME unknown /Smith/"], Gedcom7Output.Structure(lines, "1 NAME unknown /Smith/"));
+    }
 }

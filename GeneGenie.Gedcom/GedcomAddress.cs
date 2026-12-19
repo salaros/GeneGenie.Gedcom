@@ -35,6 +35,13 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
     private string www2;
     private string www3;
 
+    // Lines kept from under the address's values, such as an extension structure under CITY, by the value's tag, each
+    // with the value it was read under, so they are written only while the value is unchanged.
+    private Dictionary<string, (string Value, List<GedcomCustomTag> Lines)> linesUnderValues;
+
+    // The PHON, EMAIL, FAX and WWW lines after the three of each the address has properties for.
+    private List<GedcomCustomTag> furtherContacts;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="GedcomAddress"/> class.
     /// </summary>
@@ -764,18 +771,22 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
         // address that is only those has no ADDR.
         string[] addressParts = [AddressLine, AddressLine1, AddressLine2, AddressLine3, City, State, PostCode, Country];
 
-        if (!isForGedcom7Writer || addressParts.Any(part => !string.IsNullOrEmpty(part)))
+        var addressLines = KeptLinesUnder("ADDR", AddressLine);
+
+        if (!isForGedcom7Writer || addressParts.Any(part => !string.IsNullOrEmpty(part)) || addressLines?.Count > 0)
         {
             sw.Write(Environment.NewLine);
             sw.Write(level.ToString());
             sw.Write(" ADDR");
-        }
 
-        if (!string.IsNullOrEmpty(AddressLine))
-        {
-            sw.Write(" ");
+            if (!string.IsNullOrEmpty(AddressLine))
+            {
+                sw.Write(" ");
 
-            Util.SplitLineText(sw, AddressLine, level, isForGedcom7Writer ? int.MaxValue : 60, 3, true);
+                Util.SplitLineText(sw, AddressLine, level, isForGedcom7Writer ? int.MaxValue : 60, 3, true);
+            }
+
+            OutputLinesUnder(sw, "ADDR", AddressLine, level + 1);
         }
 
         string levelStr = null;
@@ -802,6 +813,8 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
                 sw.Write(line.Substring(0, 60));
                 System.Diagnostics.Debug.WriteLine("Truncating AddressLine1");
             }
+
+            OutputLinesUnder(sw, "ADR1", AddressLine1, level + 2);
         }
 
         if (!string.IsNullOrEmpty(AddressLine2))
@@ -825,6 +838,8 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
                 sw.Write(line.Substring(0, 60));
                 System.Diagnostics.Debug.WriteLine("Truncating AddressLine2");
             }
+
+            OutputLinesUnder(sw, "ADR2", AddressLine2, level + 2);
         }
 
         if (!string.IsNullOrEmpty(AddressLine3))
@@ -848,6 +863,8 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
                 sw.Write(line.Substring(0, 60));
                 System.Diagnostics.Debug.WriteLine("Truncating AddressLine3");
             }
+
+            OutputLinesUnder(sw, "ADR3", AddressLine3, level + 2);
         }
 
         if (!string.IsNullOrEmpty(City))
@@ -871,6 +888,8 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
                 sw.Write(line.Substring(0, 60));
                 System.Diagnostics.Debug.WriteLine("Truncating City");
             }
+
+            OutputLinesUnder(sw, "CITY", City, level + 2);
         }
 
         if (!string.IsNullOrEmpty(State))
@@ -894,6 +913,8 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
                 sw.Write(line.Substring(0, 60));
                 System.Diagnostics.Debug.WriteLine("Truncating State");
             }
+
+            OutputLinesUnder(sw, "STAE", State, level + 2);
         }
 
         if (!string.IsNullOrEmpty(PostCode))
@@ -917,6 +938,8 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
                 sw.Write(line.Substring(0, 10));
                 System.Diagnostics.Debug.WriteLine("Truncating PostCode");
             }
+
+            OutputLinesUnder(sw, "POST", PostCode, level + 2);
         }
 
         if (!string.IsNullOrEmpty(Country))
@@ -940,6 +963,8 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
                 sw.Write(line.Substring(0, 60));
                 System.Diagnostics.Debug.WriteLine("Truncating Country");
             }
+
+            OutputLinesUnder(sw, "CTRY", Country, level + 2);
         }
 
         if (!string.IsNullOrEmpty(Phone1))
@@ -1216,6 +1241,56 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
                 sw.Write(line.Substring(0, 120));
                 System.Diagnostics.Debug.WriteLine("Truncating Www3");
             }
+        }
+
+        foreach (var contact in furtherContacts ?? [])
+        {
+            contact.Output(sw, level);
+        }
+    }
+
+    /// <summary>
+    /// Gets the lines kept from under one of the address's values, such as an extension structure under CITY. They
+    /// describe the value as it was read, so they are written only while the value is unchanged.
+    /// </summary>
+    /// <param name="tag">The value's tag, such as ADDR or CITY.</param>
+    /// <param name="value">The value as read.</param>
+    /// <returns>The lines, which the caller may add to.</returns>
+    internal List<GedcomCustomTag> LinesUnder(string tag, string value)
+    {
+        linesUnderValues ??= [];
+
+        if (!linesUnderValues.TryGetValue(tag, out var kept) || kept.Value != value)
+        {
+            kept = (value, []);
+            linesUnderValues[tag] = kept;
+        }
+
+        return kept.Lines;
+    }
+
+    /// <summary>
+    /// Gets the PHON, EMAIL, FAX and WWW lines read after the three of each that <see cref="Phone1"/> to
+    /// <see cref="Www3"/> hold. GEDCOM 7.0 allows any number of each; 5.5.1 allows three, so these are written to
+    /// 7.0 only.
+    /// </summary>
+    internal List<GedcomCustomTag> FurtherContacts => furtherContacts ??= [];
+
+    private List<GedcomCustomTag> KeptLinesUnder(string tag, string value)
+    {
+        if (linesUnderValues == null || !linesUnderValues.TryGetValue(tag, out var kept) || kept.Value != value)
+        {
+            return null;
+        }
+
+        return kept.Lines;
+    }
+
+    private void OutputLinesUnder(TextWriter sw, string tag, string value, int level)
+    {
+        foreach (var line in KeptLinesUnder(tag, value) ?? [])
+        {
+            line.Output(sw, level);
         }
     }
 

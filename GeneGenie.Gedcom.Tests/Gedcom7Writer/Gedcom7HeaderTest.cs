@@ -323,6 +323,37 @@ public sealed class Gedcom7HeaderTest : IDisposable
     }
 
     /// <summary>
+    /// 7.0 lets substructures of different tags come in any order (gedcom-1-hierarchical-container-format.md), so a
+    /// header structure before GEDC is read as 7.0 and a file read and saved keeps it.
+    /// </summary>
+    /// <param name="structure">Header lines placed before GEDC, with a bar between lines.</param>
+    [Theory]
+    [InlineData("1 SCHMA|" + SkypeIdDefinition)]
+    [InlineData("1 _HME Home|2 _KIND page")]
+    public void Structure_before_the_version_is_written(string structure)
+    {
+        var structureLines = Gedcom7SpecTests.Gedcom7Files.Lines(structure);
+        string[] file = ["0 HEAD", .. structureLines, "1 GEDC", "2 VERS 7.0", "0 TRLR"];
+
+        var lines = Gedcom7Output.FromGedcom551File(files, file);
+
+        Assert.Equal(structureLines, Gedcom7Output.Structure(lines, structureLines[0]));
+    }
+
+    /// <summary>
+    /// A header's pointer to a shared note before GEDC is read as 7.0's SNOTE, and a file read and saved keeps it.
+    /// </summary>
+    [Fact]
+    public void Shared_note_pointer_before_the_version_is_written()
+    {
+        string[] file = ["0 HEAD", "1 SNOTE @N1@", "1 GEDC", "2 VERS 7.0", "0 @N1@ SNOTE Shared text", "0 TRLR"];
+
+        var lines = Gedcom7Output.FromGedcom551File(files, file);
+
+        Assert.Contains("1 SNOTE @N1@", Gedcom7Output.Structure(lines, "0 HEAD"));
+    }
+
+    /// <summary>
     /// 7.0 says SCHMA should come before any extension tag, so it is written in the header.
     /// </summary>
     [Fact]

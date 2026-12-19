@@ -7,7 +7,8 @@ namespace GeneGenie.Gedcom.Parser;
 
 /// <summary>
 /// Gives the BCP 47 language tag that GEDCOM 7.0 writes for a language the library holds, which is a tag when it
-/// was read from a 7.0 file and a language name, such as English, when it was read from a 5.5.1 file.
+/// was read from a 7.0 file and a language name, such as English, when it was read from a 5.5.1 file; and the
+/// 5.5.1 language name that 5.5.1 writes for a 7.0 file's tag.
 /// </summary>
 internal static partial class Gedcom7Language
 {
@@ -108,6 +109,10 @@ internal static partial class Gedcom7Language
         ["Yiddish"] = "yi",
     };
 
+    // The 5.5.1 language name for each tag in the table above.
+    private static readonly Dictionary<string, string> Gedcom551LanguageNames =
+        Gedcom551Languages.ToDictionary(language => language.Value, language => language.Key, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Gives the language tag for a language.
     /// </summary>
@@ -131,6 +136,32 @@ internal static partial class Gedcom7Language
         }
 
         return LanguageTag().IsMatch(trimmed) ? trimmed : Undetermined;
+    }
+
+    /// <summary>
+    /// Gives the GEDCOM 5.5.1 language name (LANGUAGE_ID) for a language tag, for writing a GEDCOM 7.0 file's
+    /// language to 5.5.1: the name for the whole tag, such as Catalan_Spn for ca-ES, or else for its language
+    /// subtag, such as English for en-US.
+    /// </summary>
+    /// <param name="language">A language tag, such as en-US, or a 5.5.1 language name, which is given back.</param>
+    /// <returns>The 5.5.1 language name, or <c>null</c> when 5.5.1 names no such language, as for und.</returns>
+    public static string ToLanguageName(string language)
+    {
+        var trimmed = language?.Trim() ?? string.Empty;
+
+        if (Gedcom551Languages.ContainsKey(trimmed))
+        {
+            return trimmed;
+        }
+
+        if (Gedcom551LanguageNames.TryGetValue(trimmed, out var name))
+        {
+            return name;
+        }
+
+        var languageSubtag = trimmed.Split('-')[0];
+
+        return Gedcom551LanguageNames.GetValueOrDefault(languageSubtag);
     }
 
     // A BCP 47 Language-Tag (RFC 5646 section 2.1) in any case, since case carries no meaning (section 2.1.1): a

@@ -1449,6 +1449,9 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             }
         }
 
+        // A 7.0 SEX with an extension value, such as SEX _Q, while Sex is still unset.
+        OutputGedcom7LinesUnder(tw, ExtensionValueName("SEX"), Sex, Level + 1);
+
         if (RestrictionNotice != GedcomRestrictionNotice.None)
         {
             tw.Write(Environment.NewLine);
@@ -1503,6 +1506,9 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                 link.OutputGedcom7LinesUnder(tw, "PEDI", link.Pedigree, Level + 3);
             }
 
+            // A 7.0 PEDI with an extension value, such as PEDI _STEP, while Pedigree is still unknown.
+            link.OutputGedcom7LinesUnder(tw, ExtensionValueName("PEDI"), link.Pedigree, Level + 2);
+
             if (link.Status != ChildLinkageStatus.Unknown)
             {
                 tw.Write(Environment.NewLine);
@@ -1512,6 +1518,9 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                 link.OutputGedcom7LinesUnder(tw, "STAT", link.Status, Level + 3);
             }
 
+            link.OutputGedcom7LinesUnder(tw, ExtensionValueName("STAT"), link.Status, Level + 2);
+
+            OutputLinkNotes(tw, link, Level + 2);
             link.OutputCustomTags(tw, Level + 2);
         }
 
@@ -1532,6 +1541,7 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             tw.Write("@");
             tw.Write(prefSpouse.Family);
             tw.Write("@");
+            OutputLinkNotes(tw, prefSpouse, Level + 2);
             prefSpouse.OutputCustomTags(tw, Level + 2);
         }
 
@@ -1547,6 +1557,7 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                 tw.Write("@");
                 tw.Write(link.Family);
                 tw.Write("@");
+                OutputLinkNotes(tw, link, Level + 2);
                 link.OutputCustomTags(tw, Level + 2);
             }
         }
@@ -1681,6 +1692,17 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
         }
 
         return 0;
+    }
+
+    // The NOTE pointers under a FAMC or FAMS link, which 5.5.1's CHILD_TO_FAMILY_LINK and SPOUSE_TO_FAMILY_LINK and
+    // 7.0's FAMC and FAMS allow. Left out, the note would be written as a record nothing points to.
+    private static void OutputLinkNotes(TextWriter tw, GedcomFamilyLink link, int level)
+    {
+        foreach (var noteId in link.Notes)
+        {
+            tw.Write(Environment.NewLine);
+            tw.Write($"{level} NOTE @{noteId}@");
+        }
     }
 
     private int CompareNotes(GedcomIndividualRecord individual)

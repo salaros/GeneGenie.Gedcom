@@ -82,6 +82,20 @@ public sealed class GedcomCustomTagTest : IDisposable
     }
 
     /// <summary>
+    /// A date's calendar escape under a custom tag, such as @#DJULIAN@, isn't text, so it is saved as read rather
+    /// than with its at signs doubled (ged551.pdf, DATE_CALENDAR_ESCAPE).
+    /// </summary>
+    [Fact]
+    public void Calendar_escape_in_a_custom_tag_date_is_saved_as_read()
+    {
+        var database = GedcomRecordReader.CreateReader(files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", "1 _SEEN Census", "2 DATE @#DJULIAN@ 1700"))).Database;
+
+        var lines = File.ReadAllLines(SaveTo(database));
+
+        Assert.Contains("2 DATE @#DJULIAN@ 1700", lines);
+    }
+
+    /// <summary>
     /// A custom tag is saved once, not again each time the file is read and saved.
     /// </summary>
     [Fact]

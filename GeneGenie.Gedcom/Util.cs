@@ -13,7 +13,8 @@ namespace GeneGenie.Gedcom;
 
 public static class Util
 {
-    private static readonly string[] NewLineArray = { Environment.NewLine };
+    // Every line break a text can hold, whatever system it was made on: CR LF first, so it counts as one break.
+    private static readonly string[] NewLineArray = ["\r\n", "\n", "\r"];
 
     /// <summary>
     /// Generates a soundex string for the passed value.

@@ -71,6 +71,12 @@ internal static class Gedcom7RequiredStructures
         {
             DateStatuses(node);
         }
+
+        // SLGC FAMC {1:1}. Which family the child was sealed to isn't known, so it is the pointer to nothing.
+        if (node.Tag == "SLGC" && !Has(node, "FAMC"))
+        {
+            node.Children.Add(new Gedcom7Node("FAMC", $"@{GedcomParser.VoidXref}@") { HoldsPointer = true });
+        }
     }
 
     private static bool Has(Gedcom7Node node, string tag)

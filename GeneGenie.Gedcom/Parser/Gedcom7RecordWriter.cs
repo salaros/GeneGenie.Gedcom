@@ -14,8 +14,9 @@ namespace GeneGenie.Gedcom.Parser;
 public static class Gedcom7RecordWriter
 {
     // The header's substructures that are written from the 5.5.1 header, in the order the specification lists them.
-    // 7.0 has no FILE or CHAR, and HEAD.SOUR names the product as the 5.5.1 writer does.
-    private static readonly string[] HeaderTags = ["SOUR", "DEST", "SUBM", "COPR", "LANG", "PLAC", "NOTE"];
+    // 7.0 has no FILE or CHAR, and HEAD.SOUR names the product as the 5.5.1 writer does. The header's note is a NOTE
+    // written in place or an SNOTE pointer to a shared note.
+    private static readonly string[] HeaderTags = ["SOUR", "DEST", "SUBM", "COPR", "LANG", "PLAC", "NOTE", "SNOTE"];
 
     /// <summary>
     /// Writes the database to a file, replacing anything already there.
@@ -48,6 +49,7 @@ public static class Gedcom7RecordWriter
         Gedcom7Notes.PutInPlace(header, records, inlineNoteIds);
         Gedcom7Migration.MigrateHeader(header);
         Gedcom7Migration.Migrate(records, sourceSystem, database.IsReadFromGedcom7);
+        Gedcom7Xrefs.VoidMissing([header, .. records]);
         Gedcom7Xrefs.MakeValid([header, .. records]);
 
         using var writer = new Gedcom7LineWriter(stream);

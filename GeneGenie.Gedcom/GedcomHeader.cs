@@ -17,6 +17,10 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
     // library; GEDCOM 5.5.1 allows 255 characters on a whole line.
     private const int MaxLineValueLength = 248;
 
+    // The id of the submitter written for a GEDCOM 7.0 file's data without one, or the start of it if a record has
+    // that id.
+    private const string PlaceholderSubmitterXRefID = "SUBM";
+
     private GedcomNoteRecord contentDescription;
 
     private string submitterXRefID;
@@ -405,8 +409,12 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
             TransmissionDate.Output(sw);
         }
 
-        sw.Write(Environment.NewLine);
-        sw.Write("1 FILE {0}", Filename);
+        // FILE_NAME has at least one character, so a header with no file name has no FILE line.
+        if (!string.IsNullOrEmpty(Filename))
+        {
+            sw.Write(Environment.NewLine);
+            sw.Write("1 FILE {0}", Filename);
+        }
 
         if (!string.IsNullOrEmpty(Copyright))
         {
@@ -415,10 +423,7 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
             Util.SplitLineText(sw, Copyright, Level + 1, MaxLineValueLength);
         }
 
-        if (ContentDescription != null)
-        {
-            ContentDescription.Output(sw);
-        }
+        OutputContentDescription(sw);
 
         sw.Write(Environment.NewLine);
         sw.Write("1 GEDC");
@@ -432,21 +437,48 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
         sw.Write(Environment.NewLine);
         sw.Write("1 CHAR UTF-8");
 
+        // A GEDCOM 7.0 language tag is written to 5.5.1 as the name 5.5.1 has for its language, if it has one.
+        var language = IsGedcom7DataForGedcom551(sw) ? Parser.Gedcom7Language.ToLanguageName(Language) : Language;
+
         sw.Write(Environment.NewLine);
-        if (!string.IsNullOrWhiteSpace(Language))
+        if (!string.IsNullOrWhiteSpace(language))
         {
-            sw.Write($"1 LANG {Language}");
+            sw.Write($"1 LANG {language}");
         }
 
-        bool hasSubmitter = !string.IsNullOrEmpty(submitterXRefID);
-        if (hasSubmitter)
+        var submitter = string.IsNullOrEmpty(submitterXRefID) ? Gedcom551PlaceholderSubmitterXRefID(sw) : submitterXRefID;
+        if (!string.IsNullOrEmpty(submitter))
         {
             sw.Write(Environment.NewLine);
-            sw.Write($"1 SUBM @{submitterXRefID}@");
+            sw.Write($"1 SUBM @{submitter}@");
         }
 
-        // The lines kept from a GEDCOM 7.0 file's header, such as its SCHMA, which only the 7.0 writer writes.
+        // The lines kept from a GEDCOM 7.0 file's header: its SCHMA, which only the 7.0 writer writes, and its extension
+        // structures, such as _HME, which both writers write.
         OutputCustomTags(sw, Level + 1);
+    }
+
+    /// <summary>
+    /// Gets the id of the submitter the header points to when a GEDCOM 7.0 file's data without one is written as
+    /// GEDCOM 5.5.1, which requires one (HEADER: <c>+1 SUBM @&lt;XREF:SUBM&gt;@ {1:1}</c>). 7.0 made it optional. The
+    /// id is one no record in the database has, and the writer writes a submitter with it.
+    /// </summary>
+    /// <param name="sw">The writer that writes the header.</param>
+    /// <returns>The id, or null if the header has a submitter or isn't written to 5.5.1 from 7.0 data.</returns>
+    internal string Gedcom551PlaceholderSubmitterXRefID(TextWriter sw)
+    {
+        if (!string.IsNullOrEmpty(submitterXRefID) || !IsGedcom7DataForGedcom551(sw))
+        {
+            return null;
+        }
+
+        var xref = PlaceholderSubmitterXRefID;
+        for (var number = 1; Database[xref] != null; number++)
+        {
+            xref = $"{PlaceholderSubmitterXRefID}{number}";
+        }
+
+        return xref;
     }
 
     /// <summary>
@@ -566,6 +598,41 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
             hash *= 23 + TransmissionDate.GetHashCode();
 
             return hash;
+        }
+    }
+
+    // The header's NOTE. A note written in the header is written there. A shared note the header points to, as a
+    // 7.0 header's SNOTE @N1@ does, stays a record: the 7.0 writer points to it, and the 5.5.1 writer writes its text
+    // in place, as 5.5.1's header NOTE is the text that describes the file, never a pointer.
+    private void OutputContentDescription(TextWriter sw)
+    {
+        if (ContentDescription == null)
+        {
+            return;
+        }
+
+        var xref = ContentDescription.XRefID;
+
+        if (string.IsNullOrEmpty(xref))
+        {
+            ContentDescription.Output(sw);
+            return;
+        }
+
+        var level = Level + 1;
+        sw.Write(Environment.NewLine);
+
+        if (sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } && ReferenceEquals(Database?[xref], ContentDescription))
+        {
+            sw.Write($"{level} NOTE @{xref}@");
+            return;
+        }
+
+        sw.Write($"{level} NOTE ");
+
+        if (!string.IsNullOrEmpty(ContentDescription.Text))
+        {
+            Util.SplitLineText(sw, ContentDescription.Text, level, MaxLineValueLength);
         }
     }
 }

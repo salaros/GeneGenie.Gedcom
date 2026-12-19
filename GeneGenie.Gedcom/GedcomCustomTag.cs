@@ -113,8 +113,9 @@ public class GedcomCustomTag
         }
         else if (!string.IsNullOrEmpty(Value))
         {
+            // A date kept as read, such as one under a 5.5.1 BAPL, keeps its calendar escape, @#DJULIAN@ for example.
             sw.Write(" ");
-            sw.Write(Value.Replace("@", "@@"));
+            sw.Write(Tag == "DATE" ? GedcomDate.EscapeAtSigns(Value) : Value.Replace("@", "@@"));
         }
 
         foreach (var child in Children)

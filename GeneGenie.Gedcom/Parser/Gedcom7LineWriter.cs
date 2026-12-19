@@ -63,9 +63,15 @@ internal sealed class Gedcom7LineWriter(Stream stream) : IDisposable
         writer.Dispose();
     }
 
-    // A payload is written as a pointer only in a structure whose payload is one. An extension's payload type
-    // isn't known, so for an extension the 5.5.1 text decides.
-    private static bool IsPointerStructure(string parentTag, string tag)
+    /// <summary>
+    /// Tells whether a structure's payload may be a pointer, so that text that only looks like one, such as a
+    /// NAME of <c>@x-1@</c>, is written and kept as text. An extension's payload type isn't known, so for an
+    /// extension the 5.5.1 text decides.
+    /// </summary>
+    /// <param name="parentTag">The tag of the structure above, or an empty string for a record.</param>
+    /// <param name="tag">The structure's tag.</param>
+    /// <returns><c>true</c> when the payload may be a pointer.</returns>
+    public static bool IsPointerStructure(string parentTag, string tag)
     {
         return tag.StartsWith('_') || PointerTags.Contains(tag) || (parentTag == "FAM" && tag is "HUSB" or "WIFE");
     }

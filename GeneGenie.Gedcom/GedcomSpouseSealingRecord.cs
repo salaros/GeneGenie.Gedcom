@@ -340,12 +340,16 @@ public class GedcomSpouseSealingRecord : GedcomRecord, IComparable, IComparable<
             tw.Write(" STAT ");
             tw.Write(EnumHelper.ToDescription(status));
 
-            // Both 5.5.1 and 7.0 give the status's date as a DATE directly under STAT, not under a CHAN.
+            // Both 5.5.1 and 7.0 give the status's date as a DATE directly under STAT, not under a CHAN. Only 7.0 has a
+            // TIME under it.
             if (StatusChangeDate != null)
             {
-                StatusChangeDate.Output(tw);
+                StatusChangeDate.OutputWithoutGedcom7Time(tw);
             }
         }
+
+        // A 7.0 STAT with an extension value, such as STAT _MAYBE, with its DATE, while Status is still unset.
+        OutputGedcom7LinesUnder(tw, ExtensionValueName("STAT"), status, Level + 1);
 
         OutputStandard(tw);
     }

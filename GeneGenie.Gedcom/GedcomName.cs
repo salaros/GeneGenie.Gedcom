@@ -541,6 +541,52 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
     internal bool IsReadingPieceLines { get; set; }
 
     /// <summary>
+    /// Gets the NAME value as it is written: the value read or set, until a piece is changed in code, and then the
+    /// value built from the pieces. The lines kept under the NAME, such as a 7.0 TRAN, are kept with it.
+    /// </summary>
+    internal string WrittenName => string.IsNullOrEmpty(nameAsSet) ? Name : nameAsSet;
+
+    /// <summary>
+    /// Gets whether a tag is one of a name's pieces, such as GIVN.
+    /// </summary>
+    /// <param name="tag">The tag.</param>
+    /// <returns>True for NPFX, GIVN, NICK, SPFX, SURN and NSFX.</returns>
+    internal static bool IsPieceTag(string tag)
+    {
+        return tag is "NPFX" or "GIVN" or "NICK" or "SPFX" or "SURN" or "NSFX";
+    }
+
+    /// <summary>
+    /// Names, for <see cref="GedcomRecord.Gedcom7LinesUnder"/>, the second and later lines of a name piece, such as
+    /// a second GIVN, which GEDCOM 7.0 allows. They are kept with the first piece's value.
+    /// </summary>
+    /// <param name="tag">The piece's tag, such as GIVN.</param>
+    /// <returns>The name.</returns>
+    internal static string RepeatedPieceName(string tag)
+    {
+        return $"{tag} repeated";
+    }
+
+    /// <summary>
+    /// Gets the value of a name piece by its tag.
+    /// </summary>
+    /// <param name="tag">The piece's tag, such as GIVN.</param>
+    /// <returns>The piece's value, or null if the tag isn't a piece's.</returns>
+    internal string PieceValue(string tag)
+    {
+        return tag switch
+        {
+            "NPFX" => Prefix,
+            "GIVN" => Given,
+            "NICK" => Nick,
+            "SPFX" => SurnamePrefix,
+            "SURN" => Surname,
+            "NSFX" => Suffix,
+            _ => null,
+        };
+    }
+
+    /// <summary>
     /// Gets or sets a value indicating whether this is the individuals preferred name.
     /// </summary>
     /// <value>
@@ -780,7 +826,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
         sw.Write(Environment.NewLine);
         sw.Write(Level.ToString());
         sw.Write(" NAME ");
-        sw.Write(string.IsNullOrEmpty(nameAsSet) ? Name : nameAsSet);
+        sw.Write(WrittenName);
 
         string levelPlusOne = null;
         string levelPlusTwo = null;
@@ -811,6 +857,9 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
         OutputNamePart(sw, "NSFX", Suffix, Level + 1, onlyGivenPieces, SuffixPiece);
 
         OutputStandard(sw);
+
+        // A 7.0 TRAN, with its LANG, translates the NAME value as read, so it is written only while that is unchanged.
+        OutputGedcom7LinesUnder(sw, "NAME", WrittenName, Level + 1);
 
         if (phoneticVariations != null)
         {
@@ -880,11 +929,23 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             return;
         }
 
+        // A 7.0 file's further pieces with the tag, such as a second GIVN, follow the first in 7.0. 5.5.1 allows one
+        // of each piece, which lists the parts with commas.
+        var repeatedName = RepeatedPieceName(tagName);
+        var repeated = KeptLinesUnder(repeatedName, tagValue);
+        var isForGedcom7Writer = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+        var value = repeated?.Count > 0 && !isForGedcom7Writer
+            ? string.Join(", ", [tagValue, .. repeated.Select(piece => piece.Value)])
+            : tagValue;
+
         sw.Write(Environment.NewLine);
         sw.Write(level.ToString());
         sw.Write(" " + tagName + " ");
-        var line = tagValue.Replace("@", "@@");
+        var line = value.Replace("@", "@@");
         sw.Write(line);
+
+        OutputGedcom7LinesUnder(sw, tagName, tagValue, level + 1);
+        OutputGedcom7LinesUnder(sw, repeatedName, tagValue, level);
     }
 
     // A piece changed by calling code no longer matches the NAME value read or set, so the value is built from the

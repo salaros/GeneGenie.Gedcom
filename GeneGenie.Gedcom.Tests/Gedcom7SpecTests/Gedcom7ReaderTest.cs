@@ -93,6 +93,20 @@ public sealed class Gedcom7ReaderTest : IDisposable
     }
 
     /// <summary>
+    /// 7.0 lets header substructures come before GEDC, so a line there follows 7.0's rules too: a doubled @ inside
+    /// a payload stays doubled, where 5.5.1 would read it as one.
+    /// </summary>
+    [Fact]
+    public void Header_line_before_the_version_follows_gedcom7_rules()
+    {
+        var path = files.Write(["0 HEAD", "1 NOTE one @@ two", "1 GEDC", "2 VERS 7.0", "0 TRLR"]);
+
+        var reader = GedcomRecordReader.CreateReader(path);
+
+        Assert.Equal("one @@ two", reader.Database.Header.ContentDescription.Text);
+    }
+
+    /// <summary>
     /// A 7.0 file has no CHAR line because UTF-8 is the only encoding allowed, so text must be read as UTF-8.
     /// </summary>
     [Fact]

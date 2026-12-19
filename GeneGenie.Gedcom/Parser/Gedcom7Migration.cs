@@ -65,19 +65,42 @@ internal static partial class Gedcom7Migration
                 MoveTitleUnderFiles(record);
             }
 
+            // "FamilySearch GEDCOM 7.0 replaces WAC with INIL" (migration guide, WAC). It is renamed before the
+            // required structures are added, so an INIL gets what 7.0 requires under it.
+            if (record.Tag == "INDI")
+            {
+                foreach (var initiatory in record.Children.Where(child => child.Tag == "WAC"))
+                {
+                    initiatory.Tag = "INIL";
+                }
+            }
+
+            foreach (var substructure in record.Children)
+            {
+                RemoveChangeDates(substructure);
+            }
+
+            RemoveEmptyStructures(record);
             Gedcom7RequiredStructures.AddToRecord(record);
             MigrateSubstructures(record, sourceSystem, isReadFromGedcom7);
         }
     }
 
     /// <summary>
-    /// Migrates, in place, the header structures that need it: LANG, which is a language tag in 7.0, and the DATE of
-    /// the source data, which is an exact date and is left out when it can't be written as one.
+    /// Migrates, in place, the header structures that need it: LANG, which is a language tag in 7.0, the DATE of
+    /// the source data, which is an exact date and is left out when it can't be written as one, and a pointer to a
+    /// shared note, which is SNOTE in 7.0.
     /// </summary>
     /// <param name="header">The 5.5.1 header.</param>
     public static void MigrateHeader(Gedcom7Node header)
     {
+        RemoveEmptyStructures(header);
         MigrateLanguages(header);
+
+        foreach (var note in header.Children.Where(child => child.Tag == "NOTE" && child.HoldsPointer))
+        {
+            note.Tag = "SNOTE";
+        }
 
         var sourceData = header.Children.Where(child => child.Tag == "SOUR")
             .SelectMany(source => source.Children)
@@ -92,6 +115,42 @@ internal static partial class Gedcom7Migration
                 MigrateDate(date, isExact: true, isReadFromGedcom7: false);
             }
         }
+    }
+
+    // CHAN is a substructure of a record only (substructures.tsv), but the library gives a substructure made or edited
+    // in code, such as a name or an event, a change date of its own, which the 5.5.1 writer puts under it. That date is
+    // left out, as 7.0 has nowhere under the substructure to put it. An extension structure's substructures mean what
+    // the extension defines, so they are left as they are.
+    private static void RemoveChangeDates(Gedcom7Node substructure)
+    {
+        if (substructure.Tag.StartsWith('_'))
+        {
+            return;
+        }
+
+        substructure.Children.RemoveAll(child => child.Tag == "CHAN");
+
+        foreach (var child in substructure.Children)
+        {
+            RemoveChangeDates(child);
+        }
+    }
+
+    // "A structure must have either a non-empty payload or at least 1 substructure" (gedcom-1-hierarchical-container-format.md),
+    // so a substructure with neither is left out, and so is one left with neither once its own are left out. Such a
+    // structure says nothing: an event with no DATE, PLAC or Y doesn't say it happened (FamilySearchGEDCOMv7.html,
+    // Events), and 5.5.1 already let a program prune it. It runs before the placeholders for required structures are
+    // added, so a placeholder doesn't keep an empty structure, such as an EVEN with nothing but TYPE Event, and a
+    // required structure that was empty gets one. A record is kept, as its id is what points to it. CONT is a
+    // pseudo-structure, whose payload may be empty.
+    private static void RemoveEmptyStructures(Gedcom7Node node)
+    {
+        foreach (var child in node.Children)
+        {
+            RemoveEmptyStructures(child);
+        }
+
+        node.Children.RemoveAll(child => child.Tag != "CONT" && child.Payload.Trim().Length == 0 && child.Children.Count == 0);
     }
 
     private static void MigrateSubstructures(Gedcom7Node node, string sourceSystem, bool isReadFromGedcom7)
@@ -117,6 +176,12 @@ internal static partial class Gedcom7Migration
             relation.Tag = "ROLE";
         }
 
+        MoveQualityIntoNotes(node);
+
+        if (node.Tag is "DATE" or "SDATE")
+        {
+            MigrateTimes(node);
+        }
         Gedcom7Enumerations.Migrate(node);
         Gedcom7RequiredStructures.Add(node);
         MigrateLanguages(node);
@@ -140,6 +205,13 @@ internal static partial class Gedcom7Migration
                 MigrateEventPayload(child);
             }
 
+            // An LDS ordinance has no payload in 7.0 (payloads.tsv), but a 5.5.1 one may have text, as Spouse-sealing.ged's
+            // SLGS, Sealing-test_2016-10-21.ged's SLGC and the torture tests' CONL Y have.
+            if ((node.Tag == "FAM" && child.Tag == "SLGS") || (node.Tag == "INDI" && child.Tag is "BAPL" or "CONL" or "ENDL" or "INIL" or "SLGC"))
+            {
+                MovePayloadIntoNote(child);
+            }
+
             if (node.Tag == "OBJE" && child.Tag == "FILE")
             {
                 child.Payload = Gedcom7MultimediaFiles.Url(child.Payload);
@@ -160,6 +232,38 @@ internal static partial class Gedcom7Migration
         }
     }
 
+    // A 7.0 time is on a 24-hour clock with two-digit minutes and seconds (grammar.abnf, Time). A TIME that isn't a
+    // time, such as "noon", has nowhere to go, as TIME is a time and 7.0 has no PHRASE for it, so it is left out.
+    private static void MigrateTimes(Gedcom7Node date)
+    {
+        foreach (var time in date.Children.Where(child => child.Tag == "TIME"))
+        {
+            time.Payload = Gedcom7Times.TryConvert(time.Payload, out var converted) ? converted : string.Empty;
+        }
+
+        date.Children.RemoveAll(child => child.Tag == "TIME" && child.Payload.Length == 0);
+    }
+
+    // QUAY is a substructure of a source citation only (substructures.tsv: SOUR QUAY), but 5.5.1 files often have one
+    // under an event or attribute, which GedcomEvent reads and writes back. It is kept in a NOTE, under the name 5.5.1
+    // gives QUAY, rather than moved into a citation, which the event may not have and which would then claim it. An
+    // extension structure's substructures mean what the extension defines, so they are left as they are.
+    private static void MoveQualityIntoNotes(Gedcom7Node node)
+    {
+        if (node.Tag == "SOUR" || node.Tag.StartsWith('_'))
+        {
+            return;
+        }
+
+        for (var i = 0; i < node.Children.Count; i++)
+        {
+            if (node.Children[i].Tag == "QUAY")
+            {
+                node.Children[i] = new Gedcom7Node("NOTE", $"Quality of data: {node.Children[i].Payload.Trim()}");
+            }
+        }
+    }
+
     // An event's payload is Y or nothing in 7.0 (payloads.tsv: Y|<NULL>), as on an individual's BIRT, CHR and DEAT and
     // on every family event in 5.5.1. A y in lower case still says the event happened. Other text, which neither
     // version allows there, is kept in a NOTE under the event, which then has no payload.
@@ -173,11 +277,18 @@ internal static partial class Gedcom7Migration
             return;
         }
 
-        occurrence.Payload = string.Empty;
+        MovePayloadIntoNote(occurrence);
+    }
+
+    // Keeps the text of a structure that has no payload in 7.0 in a NOTE under it.
+    private static void MovePayloadIntoNote(Gedcom7Node structure)
+    {
+        var text = structure.Payload.Trim();
+        structure.Payload = string.Empty;
 
         if (text.Length > 0)
         {
-            occurrence.Children.Insert(0, new Gedcom7Node("NOTE", text));
+            structure.Children.Insert(0, new Gedcom7Node("NOTE", text));
         }
     }
 

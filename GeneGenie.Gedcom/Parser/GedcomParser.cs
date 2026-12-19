@@ -79,9 +79,15 @@ public class GedcomParser
     public int Level { get; private set; } = -1;
 
     /// <summary>
-    /// Gets a value indicating whether the header said the file is GEDCOM 7.0, so its lines follow 7.0 rules.
+    /// Gets or sets a value indicating whether the header said the file is GEDCOM 7.0, so its lines follow 7.0 rules.
+    /// The parser sets it when it reaches HEAD > GEDC > VERS. 7.0 lets other header lines come before GEDC, so a
+    /// reader that has found the version by reading ahead sets it before parsing, and those lines follow 7.0 rules too.
     /// </summary>
-    internal bool IsGedcom7 => isGedcom7;
+    internal bool IsGedcom7
+    {
+        get => isGedcom7;
+        set => isGedcom7 = value;
+    }
 
     /// <summary>
     /// Gets the Xref of the current GEDCOM tag (if any).
@@ -805,8 +811,8 @@ public class GedcomParser
         ResetParseState(false);
     }
 
-    // Follows HEAD > GEDC > VERS, the version the file says it is written in. Lines before that one are
-    // read by the 5.5.1 rules, which is harmless as the header comes first and GEDC is near its start.
+    // Follows HEAD > GEDC > VERS, the version the file says it is written in. Lines before that one are read by
+    // the 5.5.1 rules unless IsGedcom7 was set before parsing, as GedcomRecordReader does by reading ahead.
     private void DetectVersion()
     {
         if (Level == 0)

@@ -14,6 +14,9 @@ namespace GeneGenie.Gedcom;
 
 public class GedcomRepositoryCitation : GedcomRecord, IEquatable<GedcomRepositoryCitation>
 {
+    // GEDCOM 7.0's medium for one its enumeration doesn't have, which a PHRASE describes.
+    private const string Gedcom7OtherMedium = "OTHER";
+
     private string repository;
 
     private GedcomRecordList<string> callNumbers;
@@ -219,7 +222,16 @@ public class GedcomRepositoryCitation : GedcomRecord, IEquatable<GedcomRepositor
 
                 SourceMediaType mediaType = MediaTypes[i];
                 int otherIndex = 0;
-                if (mediaType != SourceMediaType.None)
+                string medium = mediaType switch
+                {
+                    SourceMediaType.None => null,
+                    SourceMediaType.Other => OtherMediaTypes[otherIndex++],
+                    _ => mediaType.ToString().Replace('_', ' '),
+                };
+
+                // 5.5.1 has no OTHER medium, which GEDCOM 7.0 describes in a PHRASE 5.5.1 doesn't have, so a 7.0
+                // file's is left out of 5.5.1, with the lines under it.
+                if (medium != null && !(IsGedcom7DataForGedcom551(sw) && string.Equals(medium, Gedcom7OtherMedium, StringComparison.OrdinalIgnoreCase)))
                 {
                     if (levelPlusTwo == null)
                     {
@@ -229,15 +241,7 @@ public class GedcomRepositoryCitation : GedcomRecord, IEquatable<GedcomRepositor
                     sw.Write(Environment.NewLine);
                     sw.Write(levelPlusTwo);
                     sw.Write(" MEDI ");
-                    if (mediaType != SourceMediaType.Other)
-                    {
-                        string type = mediaType.ToString().Replace('_', ' ');
-                        sw.Write(type);
-                    }
-                    else
-                    {
-                        sw.Write(OtherMediaTypes[otherIndex++]);
-                    }
+                    sw.Write(medium);
 
                     // The reader names the lines under each call number's MEDI by the call number, so they stay with it
                     // when call numbers are added or removed.

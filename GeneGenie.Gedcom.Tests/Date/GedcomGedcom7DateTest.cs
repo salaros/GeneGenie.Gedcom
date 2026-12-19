@@ -345,6 +345,77 @@ public sealed class GedcomGedcom7DateTest : IDisposable
         Assert.Null(dateTime);
     }
 
+    /// <summary>
+    /// GEDCOM numbers the Hebrew months TSH to ELL 1 to 13 in every year (https://gedcom.io/terms/v7/cal-HEBREW), but a
+    /// common year, such as 5785, has no Adar I, so ADS is its Adar and an ADR there is read as that Adar, as cal-HEBREW
+    /// recommends. The expected dates are those the Hebcal converter gives (https://www.hebcal.com/converter).
+    /// </summary>
+    /// <param name="date">The 7.0 date.</param>
+    /// <param name="year">The Gregorian year of the first day.</param>
+    /// <param name="month">The Gregorian month of the first day.</param>
+    /// <param name="day">The Gregorian day of the first day.</param>
+    [Theory]
+    [InlineData("HEBREW 1 SHV 5785", 2025, 1, 30)]
+    [InlineData("HEBREW 1 ADR 5785", 2025, 3, 1)]
+    [InlineData("HEBREW 1 ADS 5785", 2025, 3, 1)]
+    [InlineData("HEBREW 1 NSN 5785", 2025, 3, 30)]
+    [InlineData("HEBREW 1 ELL 5785", 2025, 8, 25)]
+    [InlineData("HEBREW 1 ADR 5784", 2024, 2, 10)]
+    [InlineData("HEBREW 1 ADS 5784", 2024, 3, 11)]
+    [InlineData("HEBREW 1 NSN 5784", 2024, 4, 9)]
+    [InlineData("HEBREW 1 ELL 5784", 2024, 9, 4)]
+    [InlineData("ABT HEBREW ADS 5785", 2025, 3, 1)]
+    public void Hebrew_month_is_read_as_that_month(string date, int year, int month, int day)
+    {
+        var path = files.Write(Gedcom7Birth("2 DATE " + date));
+
+        var dateTime = BirthDate(path).DateTime1;
+
+        Assert.Equal(new DateTime(year, month, day), dateTime);
+    }
+
+    /// <summary>
+    /// A day past the end of a Hebrew month is read as its last day, as for other calendars, in a leap year's 13th month
+    /// too: Elul has 29 days, and 29 ELL 5784 is 2 October 2024 (https://www.hebcal.com/converter).
+    /// </summary>
+    [Fact]
+    public void Day_past_the_end_of_a_leap_year_elul_is_its_last_day()
+    {
+        var path = files.Write(Gedcom7Birth("2 DATE HEBREW 30 ELL 5784"));
+
+        var dateTime = BirthDate(path).DateTime1;
+
+        Assert.Equal(new DateTime(2024, 10, 2), dateTime);
+    }
+
+    /// <summary>
+    /// A Hebrew month in the second date of a range is read as that month: 29 ELL 5785 is 22 September 2025, the day
+    /// before 1 TSH 5786 (https://www.hebcal.com/converter).
+    /// </summary>
+    [Fact]
+    public void Hebrew_month_in_the_second_date_is_read_as_that_month()
+    {
+        var path = files.Write(Gedcom7Birth("2 DATE BET HEBREW 1 TSH 5785 AND HEBREW 29 ELL 5785"));
+
+        var dateTime = BirthDate(path).DateTime2;
+
+        Assert.Equal(new DateTime(2025, 9, 22), dateTime);
+    }
+
+    /// <summary>
+    /// A 5.5.1 Hebrew date is read with the same month numbers: 1 NSN 5785 is 30 March 2025
+    /// (https://www.hebcal.com/converter).
+    /// </summary>
+    [Fact]
+    public void Gedcom551_hebrew_month_is_read_as_that_month()
+    {
+        var path = files.Write(Birth("2 DATE @#DHEBREW@ 1 NSN 5785"));
+
+        var dateTime = BirthDate(path).DateTime1;
+
+        Assert.Equal(new DateTime(2025, 3, 30), dateTime);
+    }
+
     private static IEnumerable<string> Gedcom7Birth(params string[] dateLines)
     {
         return Gedcom7SpecTests.Gedcom7Files.Gedcom7(["0 @I1@ INDI", "1 NAME Jan /Roe/", "1 BIRT", .. dateLines]);

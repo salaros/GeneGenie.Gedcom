@@ -29,7 +29,7 @@ internal static class Gedcom7Xrefs
 
         foreach (var structure in structures)
         {
-            AddIds(structure, ids);
+            AddIds(structure, string.Empty, ids);
         }
 
         // A pointer to VOID points to nothing unless a 5.5.1 record has that id.
@@ -52,7 +52,42 @@ internal static class Gedcom7Xrefs
 
         foreach (var structure in structures)
         {
-            Rename(structure, newIds);
+            Rename(structure, string.Empty, newIds);
+        }
+    }
+
+    /// <summary>
+    /// Replaces, in place, every pointer to a record the file doesn't have with <c>@VOID@</c>, the pointer to
+    /// nothing, keeping the lines under it. 7.0 requires a pointer's id to be the id of a structure in the file, and
+    /// says pointers to a removed structure should become void pointers (gedcom-1-hierarchical-container-format.md).
+    /// Such a pointer comes from a 5.5.1 file that points to a record it doesn't have, or from a pointer kept as read
+    /// to a record deleted in code since. An extension structure's pointer is written as read, because what it points
+    /// to is up to the extension: the official extensions.ged has <c>1 _IN @B1@</c>, a pointer to a relocated record
+    /// the file doesn't have.
+    /// </summary>
+    /// <param name="structures">The level 0 structures, header included.</param>
+    public static void VoidMissing(List<Gedcom7Node> structures)
+    {
+        var recordIds = structures.Select(structure => structure.Xref).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal);
+
+        foreach (var structure in structures)
+        {
+            VoidMissing(structure, string.Empty, recordIds);
+        }
+    }
+
+    private static void VoidMissing(Gedcom7Node node, string parentTag, HashSet<string> recordIds)
+    {
+        var isStandard = !node.Tag.StartsWith('_');
+
+        if (isStandard && PointerId(node, parentTag) is { } pointer && pointer != GedcomParser.VoidXref && !recordIds.Contains(pointer))
+        {
+            node.Payload = $"@{GedcomParser.VoidXref}@";
+        }
+
+        foreach (var child in node.Children)
+        {
+            VoidMissing(child, node.Tag, recordIds);
         }
     }
 
@@ -80,46 +115,48 @@ internal static class Gedcom7Xrefs
         return newId;
     }
 
-    // The id a pointer payload points to, or null for text.
-    private static string PointerId(Gedcom7Node node)
+    // The id a pointer payload points to, or null for text. Only a structure whose payload may be a pointer holds
+    // one, so text such as a NAME of @x-1@, which the 5.5.1 rendering doesn't escape, isn't taken for an id.
+    private static string PointerId(Gedcom7Node node, string parentTag)
     {
-        return node.HoldsPointer && Gedcom7Node.IsPointer(node.Payload) ? node.Payload[1..^1] : null;
+        var holdsPointer = node.HoldsPointer && Gedcom7Node.IsPointer(node.Payload) && Gedcom7LineWriter.IsPointerStructure(parentTag, node.Tag);
+        return holdsPointer ? node.Payload[1..^1] : null;
     }
 
     // The ids of the node and those under it, records' ids and pointers alike, in the order they are written.
-    private static void AddIds(Gedcom7Node node, List<string> ids)
+    private static void AddIds(Gedcom7Node node, string parentTag, List<string> ids)
     {
         if (node.Xref.Length > 0)
         {
             ids.Add(node.Xref);
         }
 
-        if (PointerId(node) is { } pointer)
+        if (PointerId(node, parentTag) is { } pointer)
         {
             ids.Add(pointer);
         }
 
         foreach (var child in node.Children)
         {
-            AddIds(child, ids);
+            AddIds(child, node.Tag, ids);
         }
     }
 
-    private static void Rename(Gedcom7Node node, Dictionary<string, string> newIds)
+    private static void Rename(Gedcom7Node node, string parentTag, Dictionary<string, string> newIds)
     {
         if (newIds.TryGetValue(node.Xref, out var newXref))
         {
             node.Xref = newXref;
         }
 
-        if (PointerId(node) is { } pointer && newIds.TryGetValue(pointer, out var newPointer))
+        if (PointerId(node, parentTag) is { } pointer && newIds.TryGetValue(pointer, out var newPointer))
         {
             node.Payload = $"@{newPointer}@";
         }
 
         foreach (var child in node.Children)
         {
-            Rename(child, newIds);
+            Rename(child, node.Tag, newIds);
         }
     }
 }

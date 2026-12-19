@@ -166,7 +166,7 @@ public sealed class Gedcom7RoundTripTest : IDisposable
 
     /// <summary>
     /// 5.5.1 allows a submitter 3 LANG (LANGUAGE_PREFERENCE {0:3}), so a 7.0 submitter's first 3 languages are
-    /// written to 5.5.1 and the rest are left out.
+    /// written to 5.5.1, by the names 5.5.1 has for them, and the rest are left out.
     /// </summary>
     [Fact]
     public void Submitter_keeps_its_first_three_languages()
@@ -175,7 +175,7 @@ public sealed class Gedcom7RoundTripTest : IDisposable
 
         var lines = Save(database);
 
-        Assert.Equal(["1 LANG en", "1 LANG ja", "1 LANG es"], lines.Where(line => line.StartsWith("1 LANG ", StringComparison.Ordinal)));
+        Assert.Equal(["1 LANG English", "1 LANG Japanese", "1 LANG Spanish"], lines.Where(line => line.StartsWith("1 LANG ", StringComparison.Ordinal)));
     }
 
     private GedcomDatabase Read(params string[] lines)

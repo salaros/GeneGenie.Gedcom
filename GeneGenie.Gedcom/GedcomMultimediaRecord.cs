@@ -17,6 +17,9 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
     // The longest text a title line holds before the rest goes on a CONC line, as GedcomHeader writes its copyright.
     private const int MaxLineValueLength = 248;
 
+    // GEDCOM 7.0's medium for one its enumeration doesn't have, which a PHRASE describes.
+    private const string OtherMedium = "OTHER";
+
     private GedcomRecordList<GedcomMultimediaFile> files;
 
     private string title;
@@ -227,7 +230,12 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusTwo);
             sw.Write(" FORM ");
-            if (!string.IsNullOrEmpty(file.Format))
+            if (!string.IsNullOrEmpty(file.Format) && IsGedcom7DataForGedcom551(sw))
+            {
+                // 7.0's FORM is a media type, 5.5.1's a format word such as jpg.
+                sw.Write(Parser.Gedcom7MultimediaFiles.Gedcom551Format(file.Format, file.Filename));
+            }
+            else if (!string.IsNullOrEmpty(file.Format))
             {
                 sw.Write(file.Format);
             }
@@ -236,8 +244,9 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
                 sw.Write("Unknown");
             }
 
-            // The medium goes under FORM: 5.5.1 calls it TYPE (SOURCE_MEDIA_TYPE), 7.0 calls it MEDI.
-            if (!string.IsNullOrEmpty(file.SourceMediaType))
+            // The medium goes under FORM: 5.5.1 calls it TYPE (SOURCE_MEDIA_TYPE), 7.0 calls it MEDI. 5.5.1 has no
+            // OTHER medium, which 7.0 describes in a PHRASE 5.5.1 doesn't have, so a 7.0 file's is left out of 5.5.1.
+            if (!string.IsNullOrEmpty(file.SourceMediaType) && !(IsGedcom7DataForGedcom551(sw) && IsOtherMedium(file.SourceMediaType)))
             {
                 sw.Write(Environment.NewLine);
                 sw.Write(Level + 3);
@@ -246,6 +255,9 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
 
                 OutputGedcom7LinesUnder(sw, $"MEDI {file.Filename}", file.SourceMediaType, Level + 4);
             }
+
+            // Extension structures kept from under the file's FORM.
+            OutputGedcom7LinesUnder(sw, $"FORM {file.Filename}", file.Format, Level + 3);
 
             // GEDCOM 5.5.1 file-level title, written beside FORM under FILE.
             if (!string.IsNullOrEmpty(file.Title))
@@ -263,7 +275,7 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
                 sw.Write(" _PRIM Y");
             }
 
-            // A GEDCOM 7.0 file's TRAN, kept as read.
+            // A GEDCOM 7.0 file's TRAN, kept as read, and the extension structures under FILE.
             OutputGedcom7LinesUnder(sw, $"FILE {file.Filename}", file.Filename, Level + 2);
         }
 
@@ -345,5 +357,11 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
             Files,
             Title,
         }.GetHashCode();
+    }
+
+    // Whether a medium is GEDCOM 7.0's OTHER.
+    private static bool IsOtherMedium(string medium)
+    {
+        return string.Equals(medium.Trim(), OtherMedium, StringComparison.OrdinalIgnoreCase);
     }
 }

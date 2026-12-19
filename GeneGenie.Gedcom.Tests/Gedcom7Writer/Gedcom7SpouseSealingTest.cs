@@ -46,4 +46,21 @@ public sealed class Gedcom7SpouseSealingTest : IDisposable
 
         Assert.Equal(family, Gedcom7Output.Structure(lines, "0 @F1@ FAM"));
     }
+
+    /// <summary>
+    /// 7.0's SLGS has no payload (payloads.tsv), but Spouse-sealing.ged and Sealing-test_2016-10-21.ged give a 5.5.1
+    /// sealing text, which the library reads and writes back. The text is kept in a NOTE under the sealing, as an
+    /// event's text other than Y is.
+    /// </summary>
+    /// <param name="sealing">The 5.5.1 sealing, lines separated by a bar.</param>
+    /// <param name="expected">The sealing as the 7.0 file should have it, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("1 SLGS Sealing description", "1 SLGS|2 NOTE Sealing description")]
+    [InlineData("1 SLGS Sealing description|2 TEMP LOGAN", "1 SLGS|2 NOTE Sealing description|2 TEMP LOGAN")]
+    public void Sealing_text_is_written_in_a_note(string sealing, string expected)
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, ["0 @F1@ FAM", .. sealing.Split('|')]);
+
+        Assert.Equal(expected.Split('|'), Gedcom7Output.Structure(lines, "1 SLGS"));
+    }
 }

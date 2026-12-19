@@ -12,6 +12,9 @@ namespace GeneGenie.Gedcom.Tests.Gedcom7SpecTests;
 /// </summary>
 public sealed class Gedcom7SharedNoteTest : IDisposable
 {
+    // A shared note that the header and an individual both point to.
+    private const string PointedToFromTheHeader = "0 @I1@ INDI|1 SNOTE @N1@|0 @N1@ SNOTE Shared text";
+
     private readonly TempGedcomFiles files = new();
 
     /// <inheritdoc/>
@@ -148,9 +151,84 @@ public sealed class Gedcom7SharedNoteTest : IDisposable
         Assert.Contains(reader.Warnings, warning => warning.Code == GedcomReaderWarningCode.UnknownTag);
     }
 
+    /// <summary>
+    /// The header may point to a shared note (grammar.gedstruct: HEADER has a NOTE_STRUCTURE, which may be
+    /// <c>SNOTE @XREF:SNOTE@</c>). The note stays a record, so the other structures that point to it still find it.
+    /// </summary>
+    [Fact]
+    public void Shared_note_the_header_points_to_stays_a_record()
+    {
+        var database = ReadWithHeaderPointer();
+
+        var notes = database.Notes.Select(note => note.XRefID);
+
+        Assert.Equal(["N1"], notes);
+    }
+
+    /// <summary>
+    /// Every pointer to the shared note the header points to finds the note, so none is reported as missing.
+    /// </summary>
+    [Fact]
+    public void Header_pointer_to_a_shared_note_loads_without_warnings()
+    {
+        var path = files.Write(Gedcom7Files.WithHeader(["1 SNOTE @N1@"], Gedcom7Files.Lines(PointedToFromTheHeader)));
+
+        var reader = GedcomRecordReader.CreateReader(path, replaceXRefs: false);
+
+        Assert.Empty(reader.Warnings);
+    }
+
+    /// <summary>
+    /// The header's pointer to a shared note comes back as SNOTE when the file is written as 7.0.
+    /// </summary>
+    [Fact]
+    public void Header_pointer_to_a_shared_note_is_written_back_to_gedcom7()
+    {
+        var database = ReadWithHeaderPointer();
+
+        var written = Gedcom7Output.FromDatabase(files, database);
+
+        Assert.Contains("1 SNOTE @N1@", Gedcom7Output.Structure(written, "0 HEAD"));
+    }
+
+    /// <summary>
+    /// 5.5.1's header NOTE is the text that describes the file (GEDCOM_CONTENT_DESCRIPTION), not a pointer, so the
+    /// shared note's text is written there.
+    /// </summary>
+    [Fact]
+    public void Header_pointer_to_a_shared_note_is_written_to_gedcom551_as_its_text()
+    {
+        var database = ReadWithHeaderPointer();
+
+        var written = Gedcom7Files.WriteGedcom551(files, database);
+
+        Assert.Contains("1 NOTE Shared text", Gedcom7Output.Structure(written, "0 HEAD"));
+    }
+
+    /// <summary>
+    /// The shared note the header points to is written as a record to 5.5.1, so the pointers to it from records
+    /// still point to a record.
+    /// </summary>
+    [Fact]
+    public void Shared_note_the_header_points_to_is_written_to_gedcom551()
+    {
+        var database = ReadWithHeaderPointer();
+
+        var written = Gedcom7Files.WriteGedcom551(files, database);
+
+        Assert.Contains("0 @N1@ NOTE Shared text", written);
+    }
+
     private string Write(string lines)
     {
         return files.Write(Gedcom7Files.Gedcom7(Gedcom7Files.Lines(lines)));
+    }
+
+    private GedcomDatabase ReadWithHeaderPointer()
+    {
+        var path = files.Write(Gedcom7Files.WithHeader(["1 SNOTE @N1@"], Gedcom7Files.Lines(PointedToFromTheHeader)));
+
+        return GedcomRecordReader.CreateReader(path, replaceXRefs: false).Database;
     }
 
     private GedcomDatabase Read(string lines)

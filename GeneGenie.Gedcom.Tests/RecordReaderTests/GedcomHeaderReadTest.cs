@@ -33,6 +33,25 @@ public sealed class GedcomHeaderReadTest : IDisposable
     }
 
     /// <summary>
+    /// 5.5.1's header NOTE is text, but some files point it to a note record. The record stays, so a record that
+    /// points to it too isn't left pointing to nothing.
+    /// </summary>
+    [Fact]
+    public void Note_record_the_header_points_to_is_written_back()
+    {
+        string[] file =
+        [
+            "0 HEAD", "1 GEDC", "2 VERS 5.5.1", "2 FORM LINEAGE-LINKED", "1 CHAR UTF-8", "1 NOTE @N1@",
+            "0 @I1@ INDI", "1 NOTE @N1@", "0 @N1@ NOTE Shared text", "0 TRLR",
+        ];
+        var database = GedcomRecordReader.CreateReader(files.Write(file), replaceXRefs: false).Database;
+
+        var lines = Gedcom7SpecTests.Gedcom7Files.WriteGedcom551(files, database);
+
+        Assert.Contains("0 @N1@ NOTE Shared text", lines);
+    }
+
+    /// <summary>
     /// The TIME under HEAD.DATE (TIME_VALUE under TRANSMISSION_DATE in 5.5.1) is the time of day the file was made.
     /// </summary>
     [Fact]

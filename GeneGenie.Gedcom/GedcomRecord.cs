@@ -786,6 +786,9 @@ public abstract class GedcomRecord
             sw.Write(" CHAN ");
 
             ChangeDate.Output(sw);
+
+            // Extension structures kept from under CHAN, beside its DATE.
+            ChangeDate.OutputGedcom7LinesUnder(sw, "CHAN", null, Level + 2);
         }
 
         if (notes != null)
@@ -983,6 +986,31 @@ public abstract class GedcomRecord
     }
 
     /// <summary>
+    /// Names, for <see cref="Gedcom7LinesUnder"/>, a GEDCOM 7.0 enumeration line whose value is an extension tag, such
+    /// as <c>SEX _Q</c>, which 7.0 allows in every enumeration but the record's property has no value for. The whole
+    /// line is kept with the property's value as read, so it is written in place of the property only while the
+    /// property is unchanged.
+    /// </summary>
+    /// <param name="tag">The enumeration's tag, such as SEX.</param>
+    /// <returns>The name.</returns>
+    internal static string ExtensionValueName(string tag)
+    {
+        return $"{tag} extension value";
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the writer writes GEDCOM 5.5.1 from a GEDCOM 7.0 file's data, whose values
+    /// may be in a form only 7.0 has, such as a BCE epoch, a language tag or a media type, so they are written in
+    /// 5.5.1's form. A 5.5.1 file's data is written as read.
+    /// </summary>
+    /// <param name="sw">The writer to output to.</param>
+    /// <returns>True if the record's database was read from a 7.0 file and the writer isn't the 7.0 writer.</returns>
+    internal bool IsGedcom7DataForGedcom551(TextWriter sw)
+    {
+        return Database?.IsReadFromGedcom7 == true && sw is not Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+    }
+
+    /// <summary>
     /// Gets a value indicating whether <see cref="OutputGedcom7LinesUnder"/> would write lines for a value.
     /// </summary>
     /// <param name="sw">The writer that would write them.</param>
@@ -996,7 +1024,8 @@ public abstract class GedcomRecord
 
     /// <summary>
     /// Writes the lines <see cref="Gedcom7LinesUnder"/> keeps for a value, straight after the value's line, if the
-    /// value is still the one they were read under. They are written only for the GEDCOM 7.0 writer.
+    /// value is still the one they were read under. Lines that only GEDCOM 7.0 has there, such as a PHRASE, are
+    /// written only for the GEDCOM 7.0 writer; extension structures are written for both writers.
     /// </summary>
     /// <param name="sw">The writer to output to.</param>
     /// <param name="name">Names the value, as the reader named it.</param>

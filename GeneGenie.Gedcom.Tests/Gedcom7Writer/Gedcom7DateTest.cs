@@ -238,6 +238,45 @@ public sealed class Gedcom7DateTest : IDisposable
     }
 
     /// <summary>
+    /// A 7.0 time is on a 24-hour clock with two-digit minutes and seconds ("Time = hour ":" minute [":" second ["."
+    /// fraction]] [%s"Z"]", gedcom-2-data-types.md), so a 5.5.1 time on a 12-hour clock, or with one-digit minutes or
+    /// seconds, is written that way.
+    /// </summary>
+    /// <param name="time">The 5.5.1 time.</param>
+    /// <param name="expected">The 7.0 time.</param>
+    [Theory]
+    [InlineData("1:2:3", "1:02:03")]
+    [InlineData("10:00 PM", "22:00")]
+    [InlineData("10:00pm", "22:00")]
+    [InlineData("12:30:15.5 AM", "00:30:15.5")]
+    [InlineData("12:00 P.M.", "12:00")]
+    [InlineData("13:45:00", "13:45:00")]
+    [InlineData("9:05Z", "9:05Z")]
+    public void Change_time_is_written_on_a_24_hour_clock(string time, string expected)
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 CHAN", "2 DATE 1 JAN 2000", $"3 TIME {time}");
+
+        Assert.Equal(["1 CHAN", "2 DATE 1 JAN 2000", $"3 TIME {expected}"], Gedcom7Output.Structure(lines, "1 CHAN"));
+    }
+
+    /// <summary>
+    /// A time that can't be read as one, such as a word or an hour past 23, has nowhere to go in 7.0, where TIME is a
+    /// time, so the change date is written without it.
+    /// </summary>
+    /// <param name="time">The 5.5.1 time.</param>
+    [Theory]
+    [InlineData("noon")]
+    [InlineData("25:00")]
+    [InlineData("13:00 PM")]
+    [InlineData("10:60")]
+    public void Change_time_that_is_not_a_time_is_left_out(string time)
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 CHAN", "2 DATE 1 JAN 2000", $"3 TIME {time}");
+
+        Assert.Equal(["1 CHAN", "2 DATE 1 JAN 2000"], Gedcom7Output.Structure(lines, "1 CHAN"));
+    }
+
+    /// <summary>
     /// A 7.0 date that is only a PHRASE is written back as an empty date with the PHRASE.
     /// </summary>
     [Fact]

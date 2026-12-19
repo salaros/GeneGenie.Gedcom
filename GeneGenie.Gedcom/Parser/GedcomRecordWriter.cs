@@ -13,6 +13,10 @@ namespace GeneGenie.Gedcom.Parser;
 
 public class GedcomRecordWriter
 {
+    // The NAME of the submitter written for a GEDCOM 7.0 file's data without one, which GedcomSubmitterRecord also
+    // writes for a submitter with no name.
+    private const string UnknownSubmitterName = "Unknown";
+
     /// <summary>
     /// Initializes a new instance of the <see cref="GedcomRecordWriter"/> class.
     /// Create a GEDCOM writer for saving a database to a GEDCOM file.
@@ -182,6 +186,18 @@ public class GedcomRecordWriter
             }
 
             record.Output(writer);
+            writer.Write(Environment.NewLine);
+        }
+
+        // The submitter the header of a GEDCOM 7.0 file's data without one points to in 5.5.1, written without
+        // adding it to the caller's database. It has only the NAME 5.5.1 requires, which the writer gives a
+        // submitter with no name.
+        if (header.Gedcom551PlaceholderSubmitterXRefID(writer) is { } submitterXRefID)
+        {
+            writer.Write(Environment.NewLine);
+            writer.Write($"0 @{submitterXRefID}@ SUBM");
+            writer.Write(Environment.NewLine);
+            writer.Write($"1 NAME {UnknownSubmitterName}");
             writer.Write(Environment.NewLine);
         }
 

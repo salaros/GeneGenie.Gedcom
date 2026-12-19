@@ -235,6 +235,13 @@ public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRec
 
         var languagePreferences = LanguagePreferences.Where(languagePreference => !string.IsNullOrEmpty(languagePreference));
 
+        // A GEDCOM 7.0 file's language tags are written as the 5.5.1 names of their languages, each once, leaving
+        // out a tag whose language 5.5.1 doesn't name.
+        if (IsGedcom7DataForGedcom551(sw))
+        {
+            languagePreferences = languagePreferences.Select(Parser.Gedcom7Language.ToLanguageName).Where(name => name != null).Distinct(StringComparer.OrdinalIgnoreCase);
+        }
+
         if (sw is not Parser.GedcomStreamWriter { IsForGedcom7Writer: true })
         {
             languagePreferences = languagePreferences.Take(MaxGedcom551Languages);

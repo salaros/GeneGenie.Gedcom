@@ -27,6 +27,27 @@ internal static partial class Gedcom7Enumerations
         ["Witness"] = "WITN",
     };
 
+    // Each GEDCOM 7.0 role in words, which 5.5.1 writes as free text (ASSOCIATION_STRUCTURE's RELA) or a bracketed
+    // descriptor (ROLE_IN_EVENT), and which the 7.0 writer reads back as the same role, by its name or by RoleNames.
+    private static readonly Dictionary<string, string> RoleWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["CHIL"] = "Child",
+        ["CLERGY"] = "Clergy",
+        ["FATH"] = "Father",
+        ["FRIEND"] = "Friend",
+        ["GODP"] = "Godparent",
+        ["HUSB"] = "Husband",
+        ["MOTH"] = "Mother",
+        ["MULTIPLE"] = "Multiple",
+        ["NGHBR"] = "Neighbor",
+        ["OFFICIATOR"] = "Officiator",
+        ["PARENT"] = "Parent",
+        ["SPOU"] = "Spouse",
+        ["WIFE"] = "Wife",
+        ["WITN"] = "Witness",
+        [Other] = "Other",
+    };
+
     // The two ordinance statuses 7.0 renamed (migration guide, Ordinance Status Values).
     private static readonly Dictionary<string, string> OrdinanceStatusNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -66,6 +87,7 @@ internal static partial class Gedcom7Enumerations
         Unlisted: null)
     {
         Renames = OrdinanceStatusNames,
+        NoteLabel = "Status",
     };
 
     private static readonly Enumeration Pedigrees = new(["ADOPTED", "BIRTH", "FOSTER", "SEALING", Other], Other);
@@ -82,6 +104,17 @@ internal static partial class Gedcom7Enumerations
     private static readonly Enumeration Sexes = new(["M", "F", "X", "U"], "U") { ByFirstLetter = true };
 
     /// <summary>
+    /// Gives a GEDCOM 7.0 role in words, such as Witness for WITN, for writing it to GEDCOM 5.5.1, which has no
+    /// such code.
+    /// </summary>
+    /// <param name="role">The role, such as WITN.</param>
+    /// <returns>The role in words, or null if it isn't a 7.0 role.</returns>
+    public static string RoleInWords(string role)
+    {
+        return RoleWords.GetValueOrDefault(role?.Trim() ?? string.Empty);
+    }
+
+    /// <summary>
     /// Tells whether a tag is one of the events of an individual or a family, whose payload is Y or nothing in 7.0
     /// (payloads.tsv: Y|&lt;NULL&gt;).
     /// </summary>
@@ -90,6 +123,18 @@ internal static partial class Gedcom7Enumerations
     public static bool IsEvent(string tag)
     {
         return Events.Contains(tag);
+    }
+
+    /// <summary>
+    /// Tells whether an enumeration value is an extension tag, such as <c>_STEP</c>, which 7.0 allows in every
+    /// enumeration: "Payload values that match production <c>extTag</c> are always permitted" (gedcom-2-data-types.md,
+    /// Enumeration).
+    /// </summary>
+    /// <param name="value">The value, without spaces around it.</param>
+    /// <returns>True if the value is an extension tag.</returns>
+    public static bool IsExtensionValue(string value)
+    {
+        return value != null && ExtensionTag().IsMatch(value);
     }
 
     /// <summary>
@@ -168,6 +213,12 @@ internal static partial class Gedcom7Enumerations
         public bool ByFirstLetter { get; init; }
 
         /// <summary>
+        /// Gets what the NOTE that replaces the structure says the text is, such as Status for <c>NOTE Status:
+        /// Cleared</c>, so the text keeps its meaning; <c>null</c> to write the text alone.
+        /// </summary>
+        public string NoteLabel { get; init; }
+
+        /// <summary>
         /// Writes a structure's payload as a value of the set.
         /// </summary>
         /// <param name="structure">The structure.</param>
@@ -185,7 +236,11 @@ internal static partial class Gedcom7Enumerations
 
             var migrated = values.Select(Value).ToList();
 
-            if (!migrated.Contains(null))
+            // Text with a line break, written as CONT lines under the payload, is never a value of the set, and its
+            // CONT lines go with the text to the PHRASE or NOTE that holds it.
+            var continuations = structure.Children.Where(child => child.Tag == "CONT").ToList();
+
+            if (!migrated.Contains(null) && continuations.Count == 0)
             {
                 structure.Payload = string.Join(", ", migrated);
                 return structure;
@@ -196,14 +251,19 @@ internal static partial class Gedcom7Enumerations
 
             if (firstOfList == null && Unlisted == null)
             {
-                return new Gedcom7Node("NOTE", description);
+                var note = new Gedcom7Node("NOTE", NoteLabel == null ? description : $"{NoteLabel}: {description}");
+                note.Children.AddRange(continuations);
+                return note;
             }
 
             structure.Payload = firstOfList ?? Unlisted;
 
             if (!ByFirstLetter && !structure.Children.Exists(child => child.Tag == "PHRASE"))
             {
-                structure.Children.Insert(0, new Gedcom7Node("PHRASE", description));
+                var phrase = new Gedcom7Node("PHRASE", description);
+                phrase.Children.AddRange(continuations);
+                structure.Children.RemoveAll(continuations.Contains);
+                structure.Children.Insert(0, phrase);
             }
 
             return structure;
@@ -223,7 +283,7 @@ internal static partial class Gedcom7Enumerations
 
         private string Value(string text)
         {
-            if (ExtensionTag().IsMatch(text))
+            if (IsExtensionValue(text))
             {
                 return text;
             }

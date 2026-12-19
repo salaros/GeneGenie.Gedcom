@@ -888,7 +888,9 @@ public class GedcomEvent : GedcomRecord, IComparable, IComparable<GedcomEvent>, 
         if (!string.IsNullOrEmpty(eventName))
         {
             sw.Write(" ");
-            sw.Write(eventName);
+
+            // Text, so every at sign is doubled, and a line break is a CONT line. There is no length limit to split at.
+            Util.SplitLineText(sw, eventName, Level, int.MaxValue);
         }
 
         OutputStandard(sw);
@@ -905,7 +907,7 @@ public class GedcomEvent : GedcomRecord, IComparable, IComparable<GedcomEvent>, 
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" TYPE ");
-            sw.Write(classification);
+            Util.SplitLineText(sw, classification, Level + 1, int.MaxValue);
         }
 
         if (date != null)
@@ -933,8 +935,7 @@ public class GedcomEvent : GedcomRecord, IComparable, IComparable<GedcomEvent>, 
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" AGNC ");
-            string line = responsibleAgency.Replace("@", "@@");
-            sw.Write(line);
+            Util.SplitLineText(sw, responsibleAgency, Level + 1, int.MaxValue);
         }
 
         if (!string.IsNullOrEmpty(religiousAffiliation))
@@ -947,8 +948,7 @@ public class GedcomEvent : GedcomRecord, IComparable, IComparable<GedcomEvent>, 
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" RELI ");
-            string line = religiousAffiliation.Replace("@", "@@");
-            sw.Write(line);
+            Util.SplitLineText(sw, religiousAffiliation, Level + 1, int.MaxValue);
         }
 
         if (!string.IsNullOrEmpty(cause))
@@ -961,8 +961,7 @@ public class GedcomEvent : GedcomRecord, IComparable, IComparable<GedcomEvent>, 
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" CAUS ");
-            string line = cause.Replace("@", "@@");
-            sw.Write(line);
+            Util.SplitLineText(sw, cause, Level + 1, int.MaxValue);
         }
 
         if (RestrictionNotice != GedcomRestrictionNotice.None)

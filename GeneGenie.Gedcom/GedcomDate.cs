@@ -13,6 +13,9 @@ namespace GeneGenie.Gedcom;
 
 public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomDate>, IEquatable<GedcomDate>
 {
+    // GEDCOM 5.5.1's epoch before the common era, written after the year, where GEDCOM 7.0 writes BCE.
+    private const string Gedcom551Epoch = " B.C.";
+
     // The calendar names GEDCOM 7 writes before a date, and the GEDCOM 5.5.1 escapes they stand for. 7.0 has no
     // ROMAN or UNKNOWN calendar, and the migration guide writes them as the extension calendars _ROMAN and _UNKNOWN.
     private static readonly (string Name, string Escape)[] Gedcom7Calendars =
@@ -897,6 +900,23 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
     /// <param name="tw">Where to output the data to.</param>
     public override void Output(TextWriter tw)
     {
+        Output(tw, isTimeWritten: true);
+    }
+
+    /// <summary>
+    /// Writes the date as <see cref="Output(TextWriter)"/> does, but without its TIME when a GEDCOM 7.0 file's data
+    /// is written as GEDCOM 5.5.1, for a DATE that has no TIME in 5.5.1, such as the one under an LDS spouse
+    /// sealing's STAT. 7.0 allows a TIME under any exact date.
+    /// </summary>
+    /// <param name="tw">Where to output the data to.</param>
+    internal void OutputWithoutGedcom7Time(TextWriter tw)
+    {
+        Output(tw, isTimeWritten: !IsGedcom7DataForGedcom551(tw));
+    }
+
+    // Writes the DATE line, and its TIME line if the date has a time and the caller has it written.
+    private void Output(TextWriter tw, bool isTimeWritten)
+    {
         tw.Write(Environment.NewLine);
         tw.Write(Level.ToString());
         tw.Write(" DATE ");
@@ -906,12 +926,17 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
 
         if (!string.IsNullOrWhiteSpace(Period))
         {
-            // An at sign is doubled, except in a calendar escape such as the @#DJULIAN@ of BEF @#DJULIAN@ 1700.
-            var period = CalendarEscapeOrAtSign().Replace(Period, match => match.Length > 1 ? match.Value : "@@");
+            var period = EscapeAtSigns(Period);
+
+            if (IsGedcom7DataForGedcom551(tw))
+            {
+                period = Gedcom7Epoch().Replace(period, Gedcom551Epoch);
+            }
+
             tw.Write(period);
         }
 
-        if (!string.IsNullOrEmpty(Time))
+        if (!string.IsNullOrEmpty(Time) && isTimeWritten)
         {
             var line = Time.Replace("@", "@@");
 
@@ -1017,6 +1042,21 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
         };
     }
 
+    // The .NET HebrewCalendar month of a GEDCOM Hebrew month. GEDCOM numbers TSH to ELL 1 to 13 in every year
+    // (https://gedcom.io/terms/v7/cal-HEBREW), as .NET does in a leap year. A common year has no Adar I, so .NET numbers
+    // its months from Adar on one lower, and an ADR there is read as Adar, as cal-HEBREW recommends.
+    private static int HebrewCalendarMonth(Calendar calendar, int year, int gedcomMonth)
+    {
+        const int adarRishon = 6;
+
+        if (calendar.IsLeapYear(year) || gedcomMonth <= adarRishon)
+        {
+            return gedcomMonth;
+        }
+
+        return gedcomMonth - 1;
+    }
+
     // The calendar escape after AND or TO that starts the second date of a period or range.
     [GeneratedRegex(@"\b(AND|TO) +@#(D[^@]*)@ *", RegexOptions.IgnoreCase)]
     private static partial Regex SecondDateCalendar();
@@ -1029,9 +1069,25 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
     [GeneratedRegex(@"^_[A-Za-z0-9_]+\s+\S")]
     private static partial Regex ExtensionCalendar();
 
+    /// <summary>
+    /// Doubles each at sign in a date's text for a 5.5.1 line, except in a calendar escape such as the @#DJULIAN@ of
+    /// BEF @#DJULIAN@ 1700, which isn't text.
+    /// </summary>
+    /// <param name="dateText">The date as it is written after DATE.</param>
+    /// <returns>The date with its other at signs doubled.</returns>
+    internal static string EscapeAtSigns(string dateText)
+    {
+        return CalendarEscapeOrAtSign().Replace(dateText, match => match.Length > 1 ? match.Value : "@@");
+    }
+
     // A calendar escape such as @#DJULIAN@, or an at sign on its own.
     [GeneratedRegex("@#D[^@]*@|@")]
     private static partial Regex CalendarEscapeOrAtSign();
+
+    // GEDCOM 7.0's epoch after a year, as in 1042 BCE, outside the bracketed phrase of a date such as INT 1042 BCE
+    // (phrase).
+    [GeneratedRegex(@"(?<=\d) +BCE(?=\s|$)(?![^(]*\))")]
+    private static partial Regex Gedcom7Epoch();
 
     /// <summary>
     /// Compare two possibly null dates.
@@ -1218,9 +1274,12 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
             int y = 1;
             int m = 1;
             int d = 1;
+            var isMonthName = false;
 
             if ((!int.TryParse(month, out m)) && month != string.Empty)
             {
+                isMonthName = true;
+
                 // month name, find month number
                 foreach (string[] names in StaticDateData.MonthNames)
                 {
@@ -1256,9 +1315,12 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
                 year = year.Substring(0, year.IndexOf('/'));
             }
 
+            // GEDCOM names the Hebrew months in a 13-month year, so ELL is month 13, not a sign of mm dd yyyy.
+            var isHebrewMonthName = isMonthName && calendar is HebrewCalendar;
+
             // if we have the month as > 12 then must be mm dd yyyy
             // and not dd mm yyyy
-            if (m > 12)
+            if (m > 12 && !isHebrewMonthName)
             {
                 int tmp = d;
                 d = m;
@@ -1293,7 +1355,12 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
                 // them is left to the DateTime below, which reports the date as not valid.
                 var isSupportedYear = y >= calendar.GetYear(calendar.MinSupportedDateTime) && y <= calendar.GetYear(calendar.MaxSupportedDateTime);
 
-                if (m > 0 && m <= 12 && isSupportedYear)
+                if (isHebrewMonthName && isSupportedYear)
+                {
+                    m = HebrewCalendarMonth(calendar, y, m);
+                }
+
+                if (isSupportedYear && m > 0 && m <= calendar.GetMonthsInYear(y))
                 {
                     daysInMonth = calendar.GetDaysInMonth(y, m);
                     if (d > daysInMonth)

@@ -88,16 +88,17 @@ public sealed class Gedcom7AssociationTest : IDisposable
     }
 
     /// <summary>
-    /// An individual's association is written to 5.5.1 with its role as RELA, the free text 5.5.1 has for it. A
-    /// PHRASE under a role the enumeration names, or under the ASSO, has no place in 5.5.1 and is left out.
+    /// An individual's association is written to 5.5.1 with its role in words as RELA, the free text 5.5.1 has for
+    /// it, or with OTHER's PHRASE. A PHRASE under a role the enumeration names, or under the ASSO, has no place in
+    /// 5.5.1 and is left out.
     /// </summary>
     /// <param name="lines">Records, with a bar between lines.</param>
     /// <param name="expected">The ASSO as it must be written, with a bar between lines.</param>
     [Theory]
-    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE GODP|0 @I2@ INDI", "1 ASSO @I2@|2 RELA GODP")]
+    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE GODP|0 @I2@ INDI", "1 ASSO @I2@|2 RELA Godparent")]
     [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE OTHER|3 PHRASE Honorary uncle|0 @I2@ INDI", "1 ASSO @I2@|2 RELA Honorary uncle")]
-    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE WITN|3 PHRASE Best man|0 @I2@ INDI", "1 ASSO @I2@|2 RELA WITN")]
-    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE GODP|2 PHRASE Godfather|0 @I2@ INDI", "1 ASSO @I2@|2 RELA GODP")]
+    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE WITN|3 PHRASE Best man|0 @I2@ INDI", "1 ASSO @I2@|2 RELA Witness")]
+    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE GODP|2 PHRASE Godfather|0 @I2@ INDI", "1 ASSO @I2@|2 RELA Godparent")]
     public void Role_is_written_to_gedcom551_as_a_relation(string lines, string expected)
     {
         var database = Read(lines);

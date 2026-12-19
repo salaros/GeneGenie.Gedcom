@@ -61,6 +61,20 @@ internal static partial class Gedcom7MultimediaFiles
         ["ged"] = "text/vnd.familysearch.gedcom",
     };
 
+    // The formats GEDCOM 5.5.1 lists (MULTIMEDIA_FORMAT: bmp, gif, jpg, ole, pcx, tif, wav) for the media types the
+    // migration guide's table maps them to, and image/jpg, which FamilySearch's filename-1.ged gives.
+    private static readonly Dictionary<string, string> Gedcom551Formats = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["image/bmp"] = "bmp",
+        ["image/gif"] = "gif",
+        ["image/jpeg"] = "jpg",
+        ["image/jpg"] = "jpg",
+        ["application/ole"] = "ole",
+        ["image/vnd.zbrush.pcx"] = "pcx",
+        ["image/tiff"] = "tif",
+        ["audio/wav"] = "wav",
+    };
+
     /// <summary>
     /// Gives the media type for a file's format.
     /// </summary>
@@ -89,6 +103,47 @@ internal static partial class Gedcom7MultimediaFiles
 
         var subtype = new string(extension.ToLowerInvariant().Where(IsSubtypeCharacter).ToArray());
         return subtype.Length == 0 ? ArbitraryData : UnregisteredApplication + subtype;
+    }
+
+    /// <summary>
+    /// Gives the GEDCOM 5.5.1 format for a GEDCOM 7.0 file's media type, for writing it to 5.5.1, whose
+    /// MULTIMEDIA_FORMAT is a format word rather than a media type.
+    /// </summary>
+    /// <param name="mediaType">The media type, such as image/jpeg.</param>
+    /// <param name="filename">The file's location, whose extension names a format 5.5.1 doesn't list.</param>
+    /// <returns>
+    /// One of the words 5.5.1 lists, such as jpg, for a media type the migration guide maps from it; else the
+    /// extension the library maps to the media type, such as txt for text/plain; else the file name's extension;
+    /// else the media type's subtype without an x- prefix, such as other for application/x-other.
+    /// </returns>
+    public static string Gedcom551Format(string mediaType, string filename)
+    {
+        var trimmed = mediaType.Trim();
+
+        if (Gedcom551Formats.TryGetValue(trimmed, out var format))
+        {
+            return format;
+        }
+
+        foreach (var (extension, type) in MediaTypes)
+        {
+            if (string.Equals(type, trimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                return extension;
+            }
+        }
+
+        var path = (filename ?? string.Empty).Split('?', '#')[0];
+        var name = path[(path.LastIndexOf('/') + 1)..];
+        var dot = name.LastIndexOf('.');
+
+        if (dot > 0 && name[(dot + 1)..] is { Length: > 0 } fileExtension && fileExtension.All(char.IsAsciiLetterOrDigit))
+        {
+            return fileExtension.ToLowerInvariant();
+        }
+
+        var subtype = trimmed[(trimmed.IndexOf('/') + 1)..];
+        return subtype.StartsWith("x-", StringComparison.OrdinalIgnoreCase) ? subtype[2..] : subtype;
     }
 
     /// <summary>

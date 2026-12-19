@@ -14,6 +14,12 @@ namespace GeneGenie.Gedcom;
 
 public class GedcomAssociation : GedcomRecord, IComparable, IComparable<GedcomAssociation>, IEquatable<GedcomAssociation>
 {
+    // The longest RELATION_IS_DESCRIPTOR 5.5.1 allows (ged551.pdf, size 1:25).
+    private const int MaxRelationLength = 25;
+
+    // GEDCOM 7.0's role for one its enumeration doesn't have.
+    private const string OtherRole = "OTHER";
+
     private string description;
 
     private string individual;
@@ -94,7 +100,13 @@ public class GedcomAssociation : GedcomRecord, IComparable, IComparable<GedcomAs
         tw.Write(Individual);
         tw.Write("@");
 
-        if (!string.IsNullOrEmpty(Description))
+        // 5.5.1 requires a RELA, which is free text, so a GEDCOM 7.0 file's role is written in words, and an
+        // association without one as Other, as the 7.0 writer gives it ROLE OTHER.
+        var description = IsGedcom7DataForGedcom551(tw)
+            ? Parser.Gedcom7Enumerations.RoleInWords(string.IsNullOrEmpty(Description) ? OtherRole : Description) ?? Description
+            : Description;
+
+        if (!string.IsNullOrEmpty(description))
         {
             string levelPlusOne = (Level + 1).ToString();
 
@@ -102,17 +114,10 @@ public class GedcomAssociation : GedcomRecord, IComparable, IComparable<GedcomAs
             tw.Write(levelPlusOne);
             tw.Write(" RELA ");
 
-            string line = Description.Replace("@", "@@");
-
-            // 5.5.1 allows 25 characters; 7.0's PHRASE, which the 7.0 writer makes of RELA, has no limit.
-            if (line.Length > 25 && tw is not Parser.GedcomStreamWriter { IsForGedcom7Writer: true })
-            {
-                Util.SplitText(tw, line, Level + 1, 25, 1, true);
-            }
-            else
-            {
-                tw.Write(line);
-            }
+            // 5.5.1 allows 25 characters; 7.0's PHRASE, which the 7.0 writer makes of RELA, has no limit. Longer
+            // text is split over CONC lines, which keep every character, and a line break is written as a CONT line.
+            var maxLength = tw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } ? int.MaxValue : MaxRelationLength;
+            Util.SplitLineText(tw, description, Level + 1, maxLength);
 
             OutputGedcom7LinesUnder(tw, "ROLE", Description, Level + 2);
         }

@@ -49,4 +49,22 @@ public sealed class Gedcom7EventTest : IDisposable
 
         Assert.Equal(expected.Split('|'), Gedcom7Output.Structure(lines, expected.Split('|')[0]));
     }
+
+    /// <summary>
+    /// 7.0 allows QUAY only under a source citation (substructures.tsv), but 5.5.1 files often have one directly under
+    /// an event or attribute, which the library reads into its Certainty. It is kept in a NOTE under the event, as 5.5.1
+    /// names QUAY, rather than moved into a citation, which the event may not have and which would then claim it.
+    /// </summary>
+    /// <param name="recordLines">5.5.1 records, lines separated by a bar.</param>
+    /// <param name="expected">The event as the 7.0 file should have it, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 DATE 1576|2 QUAY 2", "1 BIRT|2 DATE 1576|2 NOTE Quality of data: 2")]
+    [InlineData("0 @F1@ FAM|1 MARR|2 QUAY 3", "1 MARR|2 NOTE Quality of data: 3")]
+    [InlineData("0 @I1@ INDI|1 OCCU Farmer|2 QUAY 0", "1 OCCU Farmer|2 NOTE Quality of data: 0")]
+    public void Event_quality_of_data_is_written_in_a_note(string recordLines, string expected)
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, recordLines.Split('|'));
+
+        Assert.Equal(expected.Split('|'), Gedcom7Output.Structure(lines, expected.Split('|')[0]));
+    }
 }
