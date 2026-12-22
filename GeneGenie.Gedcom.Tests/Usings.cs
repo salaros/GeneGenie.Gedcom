@@ -5,6 +5,7 @@
 
 global using System.Globalization;
 global using System.Text;
+global using System.Text.RegularExpressions;
 global using GeneGenie.Gedcom.Enums;
 global using GeneGenie.Gedcom.Helpers;
 global using GeneGenie.Gedcom.Parser;

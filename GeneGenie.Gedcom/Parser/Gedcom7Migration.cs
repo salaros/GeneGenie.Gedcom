@@ -182,6 +182,7 @@ internal static partial class Gedcom7Migration
         {
             MigrateTimes(node);
         }
+
         Gedcom7Enumerations.Migrate(node);
         Gedcom7RequiredStructures.Add(node);
         MigrateLanguages(node);
