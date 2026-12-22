@@ -19,7 +19,8 @@ public static class Gedcom7RecordWriter
     private static readonly string[] HeaderTags = ["SOUR", "DEST", "SUBM", "COPR", "LANG", "PLAC", "NOTE", "SNOTE"];
 
     /// <summary>
-    /// Writes the database to a file, replacing anything already there.
+    /// Writes the database to a file, replacing anything already there. A database that can't be written leaves the
+    /// file as it was.
     /// </summary>
     /// <param name="database">The database to write.</param>
     /// <param name="file">The path of the file to write.</param>
@@ -27,8 +28,12 @@ public static class Gedcom7RecordWriter
     {
         ArgumentNullException.ThrowIfNull(database);
 
+        // Opening the file empties it, so everything that can fail on the database is done first.
+        using var content = new MemoryStream();
+        OutputGedcom(database, content);
+
         using var stream = File.Create(file);
-        OutputGedcom(database, stream);
+        content.WriteTo(stream);
     }
 
     /// <summary>

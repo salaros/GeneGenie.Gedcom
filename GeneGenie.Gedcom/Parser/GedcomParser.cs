@@ -720,7 +720,8 @@ public class GedcomParser
                 i++;
             }
 
-            if (data[i] == '@')
+            // An escape needs its second at sign; a value can end before one.
+            if (i < data.Length && data[i] == '@')
             {
                 ret = true;
             }

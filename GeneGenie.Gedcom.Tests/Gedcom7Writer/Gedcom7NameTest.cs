@@ -39,6 +39,24 @@ public sealed class Gedcom7NameTest : IDisposable
     }
 
     /// <summary>
+    /// 7.0 doubles only an at sign that starts a value, so a 5.5.1 name's doubled at signs are written as single ones
+    /// after the first character, and a name that looks like a pointer isn't written as one.
+    /// </summary>
+    /// <param name="nameLines">The 5.5.1 name, lines separated by a bar.</param>
+    /// <param name="expected">The 7.0 line.</param>
+    [Theory]
+    [InlineData("1 NAME @@N@@", "1 NAME @@N@")]
+    [InlineData("1 NAME @@N@@ /Smith/", "1 NAME @@N@ /Smith/")]
+    [InlineData("1 NAME a@@@@b /Smith/", "1 NAME a@@b /Smith/")]
+    [InlineData("1 NAME Ann /Lee/|2 ROMN @@N@@", "2 TRAN @@N@")]
+    public void At_signs_in_a_name_are_written_as_text(string nameLines, string expected)
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, ["0 @I1@ INDI", .. nameLines.Split('|')]);
+
+        Assert.Contains(expected, lines);
+    }
+
+    /// <summary>
     /// Each 5.5.1 ROMN or FONE type becomes the language tag the migration guide's full mapping gives it, whatever
     /// the case of the type.
     /// </summary>

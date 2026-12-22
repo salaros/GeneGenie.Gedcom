@@ -46,6 +46,24 @@ public sealed class GedcomAtSignTest : IDisposable
     }
 
     /// <summary>
+    /// A value that starts like a calendar escape, such as <c>@#DJULIAN@</c>, but has no second at sign isn't valid
+    /// 5.5.1, which doubles an at sign in text. It is read as text, as other text with a single at sign is.
+    /// </summary>
+    /// <param name="value">The NAME value.</param>
+    [Theory]
+    [InlineData("@#x /S/")]
+    [InlineData("@#")]
+    [InlineData("Ann @#x")]
+    public void Unfinished_escape_is_read_as_text(string value)
+    {
+        var path = files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", $"1 NAME {value}"));
+
+        var reader = GedcomRecordReader.CreateReader(path);
+
+        Assert.Equal(value, reader.Database.Individuals.Single().Names.Single().WrittenName);
+    }
+
+    /// <summary>
     /// The version of the program that wrote the file, HEAD.SOUR.VERS, says nothing about the GEDCOM version,
     /// so a 5.5.1 file written by version 7.0 of a program still reads a doubled at sign as one.
     /// </summary>

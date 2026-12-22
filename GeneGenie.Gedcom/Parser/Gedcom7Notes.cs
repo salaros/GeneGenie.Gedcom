@@ -19,8 +19,8 @@ internal static class Gedcom7Notes
     /// <summary>
     /// Replaces each pointer to an inline note with the note itself, and drops the note's record. A note stays a
     /// record when more or fewer than one structure points to it, since it can only be in one place, or when it has
-    /// a substructure a NOTE can't hold, such as REFN, RIN or UID. Its change date is left out, since the change
-    /// date of the structure that holds it already takes it.
+    /// a substructure a NOTE can't hold, such as REFN, RIN or UID. Its change date is left out, since a NOTE
+    /// in place has no CHAN.
     /// </summary>
     /// <param name="header">The header of the 5.5.1 rendering.</param>
     /// <param name="records">The other level 0 structures of the 5.5.1 rendering, before migration.</param>
