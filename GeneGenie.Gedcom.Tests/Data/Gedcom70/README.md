@@ -8,4 +8,12 @@ byte-order mark. `.gitattributes` in this folder marks them `-text`, so git neve
 line endings or anything else in them.
 
 `Gedcom7OfficialFileTest` reads each file in the folder and writes it with `Gedcom7RecordWriter`,
-and expects the same GEDCOM back. The files are published with no licence; see TODO.md.
+and expects the same GEDCOM back.
+
+## Licence
+
+We found no licence for these files: neither the page above nor the FamilySearch/GEDCOM.io
+repository states one. We assume they are under a Creative Commons licence or another very
+permissive one, since FamilySearch publishes them for testing GEDCOM programs. That is our
+assumption, not something FamilySearch has said. The specification itself, in FamilySearch/GEDCOM,
+is under Apache-2.0. This repository's AGPL-3.0 licence does not cover them.
