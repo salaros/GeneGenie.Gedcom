@@ -31,13 +31,40 @@ public sealed class GedcomPayloadTextTest : IDisposable
     [InlineData("0 @I1@ INDI|1 OCCU a@@@@b", "1 OCCU a@@@@b")]
     [InlineData("0 @I1@ INDI|1 EDUC @@x-1@@", "1 EDUC @@x-1@@")]
     [InlineData("0 @I1@ INDI|1 EVEN|2 TYPE a@@@@b", "2 TYPE a@@@@b")]
-    public void At_signs_in_event_text_are_doubled(string recordLines, string expected)
+    [InlineData("0 @I1@ INDI|1 NAME @@N@@ /Smith/", "1 NAME @@N@@ /Smith/")]
+    [InlineData("0 @I1@ INDI|1 NAME a@@@@b /Smith/", "1 NAME a@@@@b /Smith/")]
+    [InlineData("0 @I1@ INDI|1 NAME Ann /Lee/|2 ROMN @@N@@ /Li/", "2 ROMN @@N@@ /Li/")]
+    public void At_signs_in_text_are_doubled(string recordLines, string expected)
     {
         var database = Read(Gedcom7SpecTests.Gedcom7Files.Lines(recordLines));
 
         var lines = Gedcom7SpecTests.Gedcom7Files.WriteGedcom551(files, database);
 
         Assert.Contains(expected, lines);
+    }
+
+    /// <summary>
+    /// A name with at signs, saved as 5.5.1 and read again, is the same name, even where it looks like a pointer or
+    /// the start of a calendar escape.
+    /// </summary>
+    /// <param name="name">The name, as text.</param>
+    [Theory]
+    [InlineData("@N@ /Smith/")]
+    [InlineData("@N@")]
+    [InlineData("@home /Smith/")]
+    [InlineData("@#x /Smith/")]
+    [InlineData("@@ /Smith/")]
+    public void Name_with_at_signs_is_the_same_when_saved_and_read_again(string name)
+    {
+        var database = new GedcomDatabase();
+        var individual = new GedcomIndividualRecord(database);
+        individual.Names.Single().Name = name;
+        var output = files.NewPath();
+        GedcomRecordWriter.OutputGedcom(database, output);
+
+        var reader = GedcomRecordReader.CreateReader(output);
+
+        Assert.Equal(name, reader.Database.Individuals.Single().Names.Single().WrittenName);
     }
 
     /// <summary>

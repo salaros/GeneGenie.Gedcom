@@ -826,7 +826,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
         sw.Write(Environment.NewLine);
         sw.Write(Level.ToString());
         sw.Write(" NAME ");
-        sw.Write(WrittenName);
+        sw.Write(WrittenName.Replace("@", "@@"));
 
         string levelPlusOne = null;
         string levelPlusTwo = null;
@@ -909,7 +909,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
                 sw.Write(levelPlusOne);
                 sw.Write(" ROMN ");
                 string line = variation.Value.Replace("@", "@@");
-                sw.Write(variation.Value);
+                sw.Write(line);
                 if (!string.IsNullOrEmpty(variation.VariationType))
                 {
                     sw.Write(Environment.NewLine);
