@@ -32,7 +32,9 @@ Gedcom7RecordWriter.OutputGedcom
   Gedcom7Notes.PutInPlace                       a note record with one pointer -> a NOTE in its place
   Gedcom7Migration.MigrateHeader / Migrate      the migration guide's steps, record by record:
     Gedcom7RequiredStructures                     structures 7.0 requires
+    Gedcom7Coordinates                            LATI and LONG values, such as 18.15N -> N18.15
     Gedcom7Dates, Gedcom7Times                    calendars, phrases, ranges, TIME under DATE
+    Gedcom7Calendars                              day numbers, to compare dates in two calendars
     Gedcom7Enumerations                           enumeration values, PHRASE for the rest
     Gedcom7Language                               LANG names -> BCP 47 tags
     Gedcom7MultimediaFiles                        FILE paths -> URIs, FORM -> media types
