@@ -40,6 +40,37 @@ internal sealed class Gedcom7Node(string tag, string payload)
     public List<Gedcom7Node> Children { get; } = [];
 
     /// <summary>
+    /// Keeps text in the PHRASE under the structure, in front of the text already there, as 7.0 allows one PHRASE.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    public void AddPhrase(string text)
+    {
+        var phrase = Children.Find(child => child.Tag == "PHRASE");
+
+        if (phrase == null)
+        {
+            Children.Insert(0, new Gedcom7Node("PHRASE", text));
+        }
+        else
+        {
+            phrase.Payload = $"{text} ({phrase.Payload})";
+        }
+    }
+
+    /// <summary>
+    /// Makes a NOTE that says what the structure said, with the extension structures under it, which any structure may
+    /// have.
+    /// </summary>
+    /// <param name="text">The NOTE's text.</param>
+    /// <returns>The NOTE to put in the structure's place.</returns>
+    public Gedcom7Node ToNote(string text)
+    {
+        var note = new Gedcom7Node("NOTE", text);
+        note.Children.AddRange(Children.Where(child => child.Tag.StartsWith('_')));
+        return note;
+    }
+
+    /// <summary>
     /// Tells whether a payload is a pointer, such as <c>@I1@</c> or <c>@VOID@</c>, rather than text.
     /// </summary>
     /// <param name="payload">The payload, as written.</param>

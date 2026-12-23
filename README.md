@@ -7,7 +7,7 @@
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=GeneGenie.Gedcom&metric=coverage)](https://sonarcloud.io/summary/new_code?id=GeneGenie.Gedcom)
 
 A .NET library for loading, saving, working with and analysing family trees stored in GEDCOM files. It
-reads GEDCOM 5.5.1, along with parts of GEDCOM 7, and writes GEDCOM 5.5.1.
+reads GEDCOM 5.5.1 and GEDCOM 7.0, and writes both.
 
 GeneGenie.Gedcom is part of [GeneGenie.com](https://genegenie.com), tools for researching your family
 history.

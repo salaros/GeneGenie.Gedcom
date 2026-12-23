@@ -65,6 +65,46 @@ public sealed class Gedcom7AgeTest : IDisposable
     }
 
     /// <summary>
+    /// An age 7.0 doesn't allow keeps its text in a PHRASE under an empty AGE (type-Age may be empty), so an event that
+    /// says nothing else isn't lost.
+    /// </summary>
+    /// <param name="recordLines">5.5.1 records, lines separated by a bar.</param>
+    /// <param name="expected">The event as the 7.0 file should have it, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("0 @I1@ INDI|1 DEAT|2 AGE 25", "1 DEAT|2 AGE|3 PHRASE 25")]
+    [InlineData("0 @I1@ INDI|1 DEAT|2 AGE about 20", "1 DEAT|2 AGE|3 PHRASE about 20")]
+    [InlineData("0 @F1@ FAM|1 MARR|2 HUSB|3 AGE of age", "1 MARR|2 HUSB|3 AGE|4 PHRASE of age")]
+    public void Age_that_7_does_not_allow_is_written_as_a_phrase(string recordLines, string expected)
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, recordLines.Split('|'));
+
+        Assert.Equal(expected.Split('|'), Gedcom7Output.Structure(lines, expected.Split('|')[0]));
+    }
+
+    /// <summary>
+    /// A 7.0 file's invalid age may already have a PHRASE, of which 7.0 allows one, so the age's text goes in front of
+    /// it.
+    /// </summary>
+    [Fact]
+    public void Age_that_7_does_not_allow_is_written_before_its_phrase()
+    {
+        var lines = Gedcom7Output.FromGedcom7(files, [], "0 @I1@ INDI", "1 DEAT", "2 AGE 25", "3 PHRASE Says his widow");
+
+        Assert.Equal(["1 DEAT", "2 AGE", "3 PHRASE 25 (Says his widow)"], Gedcom7Output.Structure(lines, "1 DEAT"));
+    }
+
+    /// <summary>
+    /// 7.0 removed STILLBORN, which the migration guide (Age Words) says means 0y and a PHRASE may name.
+    /// </summary>
+    [Fact]
+    public void Stillborn_age_is_written_as_0y_with_a_phrase()
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 DEAT", "2 AGE STILLBORN");
+
+        Assert.Equal(["1 DEAT", "2 AGE 0y", "3 PHRASE Stillborn"], Gedcom7Output.Structure(lines, "1 DEAT"));
+    }
+
+    /// <summary>
     /// 7.0 ages have weeks, between months and days (grammar.abnf, <c>ageDuration</c> and <c>weeks</c>), so an age
     /// read in weeks is written in weeks.
     /// </summary>

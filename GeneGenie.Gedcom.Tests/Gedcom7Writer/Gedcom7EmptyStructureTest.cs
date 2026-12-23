@@ -36,7 +36,7 @@ public sealed class Gedcom7EmptyStructureTest : IDisposable
     [InlineData("1 RELI ")]
     [InlineData("1 OCCU")]
     [InlineData("1 EVEN")]
-    [InlineData("1 BIRT|2 AGE about 30")]
+    [InlineData("1 BIRT|2 AGE ")]
     [InlineData("1 BIRT|2 PLAC|2 DATE")]
     [InlineData("1 DEAT|2 NOTE")]
     public void Empty_structure_of_an_individual_is_left_out(string structure)
@@ -86,5 +86,18 @@ public sealed class Gedcom7EmptyStructureTest : IDisposable
         var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 NAME John /Smith/", "0 @I2@ INDI");
 
         Assert.Equal(["0 @I2@ INDI"], Gedcom7Output.Structure(lines, "0 @I2@ INDI"));
+    }
+
+    /// <summary>
+    /// An event or an LDS ordinance has no text of its own in 7.0, so one with only empty lines is left out as well.
+    /// </summary>
+    [Fact]
+    public void Event_with_only_empty_continuation_lines_is_left_out()
+    {
+        string[] person = ["0 @I1@ INDI", "1 SEX F"];
+
+        var written = Gedcom7Output.FromGedcom551(files, [.. person, "1 CREM", "2 CONT", "1 BAPL", "2 CONT", "2 CONT"]);
+
+        Assert.Equal(person, Gedcom7Output.Structure(written, person[0]));
     }
 }

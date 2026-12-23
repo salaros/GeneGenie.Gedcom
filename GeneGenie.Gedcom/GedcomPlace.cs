@@ -300,7 +300,7 @@ public class GedcomPlace : GedcomRecord, IEquatable<GedcomPlace>, IComparable<Ge
                 levelPlusOne = (Level + 1).ToString();
             }
 
-            string line = Form.Replace("@", "@@");
+            string line = Util.LineText(Form, Level + 1);
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" FORM ");
@@ -324,14 +324,14 @@ public class GedcomPlace : GedcomRecord, IEquatable<GedcomPlace>, IComparable<Ge
                 sw.Write(Environment.NewLine);
                 sw.Write(levelPlusOne);
                 sw.Write(" FONE ");
-                string line = variation.Value.Replace("@", "@@");
+                string line = Util.LineText(variation.Value, Level + 1);
                 sw.Write(line);
                 if (!string.IsNullOrEmpty(variation.VariationType))
                 {
                     sw.Write(Environment.NewLine);
                     sw.Write(levelPlusTwo);
                     sw.Write(" TYPE ");
-                    line = variation.VariationType.Replace("@", "@@");
+                    line = Util.LineText(variation.VariationType, Level + 2);
                     sw.Write(line);
                 }
             }
@@ -354,15 +354,15 @@ public class GedcomPlace : GedcomRecord, IEquatable<GedcomPlace>, IComparable<Ge
                 sw.Write(Environment.NewLine);
                 sw.Write(levelPlusOne);
                 sw.Write(" ROMN ");
-                string line = variation.Value.Replace("@", "@@");
+                string line = Util.LineText(variation.Value, Level + 1);
                 sw.Write(line);
                 if (!string.IsNullOrEmpty(variation.VariationType))
                 {
                     sw.Write(Environment.NewLine);
                     sw.Write(levelPlusTwo);
                     sw.Write(" TYPE ");
-                    line = variation.VariationType.Replace("@", "@@");
-                    sw.Write(variation.VariationType);
+                    line = Util.LineText(variation.VariationType, Level + 2);
+                    sw.Write(line);
                 }
             }
         }

@@ -52,7 +52,7 @@ public static class Gedcom7RecordWriter
         var records = gedcom551.Where(record => record.Tag is not ("HEAD" or "TRLR")).ToList();
         var inlineNoteIds = database.Notes.Where(note => note.IsInline).Select(note => note.XRefID).ToHashSet(StringComparer.Ordinal);
         Gedcom7Notes.PutInPlace(header, records, inlineNoteIds);
-        Gedcom7Migration.MigrateHeader(header);
+        Gedcom7Migration.MigrateHeader(header, sourceSystem, database.IsReadFromGedcom7);
         Gedcom7Migration.Migrate(records, sourceSystem, database.IsReadFromGedcom7);
         Gedcom7Xrefs.VoidMissing([header, .. records]);
         Gedcom7Xrefs.MakeValid([header, .. records]);

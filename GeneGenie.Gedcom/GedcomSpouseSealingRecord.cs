@@ -319,7 +319,12 @@ public class GedcomSpouseSealingRecord : GedcomRecord, IComparable, IComparable<
             date.Output(tw);
         }
 
-        if (place != null)
+        // A GEDCOM 7.0 file's place here is a full place structure, of which 5.5.1 has only the name.
+        if (place != null && IsGedcom7DataForGedcom551(tw))
+        {
+            place.OutputName(tw);
+        }
+        else if (place != null)
         {
             place.Output(tw);
         }
@@ -333,7 +338,9 @@ public class GedcomSpouseSealingRecord : GedcomRecord, IComparable, IComparable<
             tw.Write(templeCode);
         }
 
-        if (status != SpouseSealingDateStatus.NotSet)
+        var isForGedcom7Writer = tw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+
+        if (status != SpouseSealingDateStatus.NotSet && (isForGedcom7Writer || !IsGedcom7Status(status)))
         {
             tw.WriteLine();
             tw.Write(levelPlusOne);
@@ -352,5 +359,16 @@ public class GedcomSpouseSealingRecord : GedcomRecord, IComparable, IComparable<
         OutputGedcom7LinesUnder(tw, ExtensionValueName("STAT"), status, Level + 1);
 
         OutputStandard(tw);
+    }
+
+    /// <summary>
+    /// Tells whether only GEDCOM 7.0 has a status for a couple's sealing.
+    /// </summary>
+    /// <param name="status">The status.</param>
+    /// <returns>True if 5.5.1's LDS_SPOUSE_SEALING_DATE_STATUS doesn't have it.</returns>
+    internal static bool IsGedcom7Status(SpouseSealingDateStatus status)
+    {
+        return status is SpouseSealingDateStatus.BIC or SpouseSealingDateStatus.CHILD or SpouseSealingDateStatus.INFANT
+            or SpouseSealingDateStatus.STILLBORN;
     }
 }

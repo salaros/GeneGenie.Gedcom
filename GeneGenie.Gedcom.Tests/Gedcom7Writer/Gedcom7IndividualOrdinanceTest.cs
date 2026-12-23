@@ -101,4 +101,52 @@ public sealed class Gedcom7IndividualOrdinanceTest : IDisposable
 
         Assert.Equal(["1 INIL", "2 DATE 1 JAN 1990", "2 TEMP SLAKE"], Gedcom7Output.Structure(lines, "1 INIL"));
     }
+
+    /// <summary>
+    /// A status's DATE is an exact date, which can't be empty or have a PHRASE (payloads.tsv, DATE-exact), so a status
+    /// with another date is written as a NOTE that gives both.
+    /// </summary>
+    /// <param name="date">The 5.5.1 date.</param>
+    [Theory]
+    [InlineData("31 FEB 1900")]
+    [InlineData("ABT 1900")]
+    public void Status_with_a_date_that_is_not_exact_is_written_as_a_note(string date)
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 BAPL", "2 TEMP LOGAN", "2 STAT COMPLETED", $"3 DATE {date}");
+
+        Assert.Equal(["1 BAPL", "2 TEMP LOGAN", $"2 NOTE Status: COMPLETED, {date}"], Gedcom7Output.Structure(lines, "1 BAPL"));
+    }
+
+    /// <summary>
+    /// A 7.0 file's status with a DATE that isn't a date is written as a NOTE too, so the text isn't lost.
+    /// </summary>
+    [Fact]
+    public void Gedcom7_status_with_text_for_a_date_is_written_as_a_note()
+    {
+        var lines = Gedcom7Output.FromGedcom7(files, [], "0 @I1@ INDI", "1 BAPL", "2 STAT COMPLETED", "3 DATE summer");
+
+        Assert.Equal(["1 BAPL", "2 NOTE Status: COMPLETED, summer"], Gedcom7Output.Structure(lines, "1 BAPL"));
+    }
+
+    /// <summary>
+    /// An extension structure under a status 7.0 doesn't have goes with it under the NOTE that replaces it.
+    /// </summary>
+    [Fact]
+    public void Extension_under_an_unknown_status_is_kept()
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, "0 @I1@ INDI", "1 BAPL", "2 STAT Cleared", "3 _X y", "4 _Z w");
+
+        Assert.Equal(["1 BAPL", "2 NOTE Status: Cleared", "3 _X y", "4 _Z w"], Gedcom7Output.Structure(lines, "1 BAPL"));
+    }
+
+    /// <summary>
+    /// The NOTE that replaces a status holds all that is under the status's date too.
+    /// </summary>
+    [Fact]
+    public void Status_written_as_a_note_keeps_what_is_under_its_date()
+    {
+        var lines = Gedcom7Output.FromGedcom7(files, [], "0 @I1@ INDI", "1 BAPL", "2 STAT COMPLETED", "3 DATE summer", "4 TIME 10:00", "4 _Q z", "3 _X y");
+
+        Assert.Equal(["1 BAPL", "2 NOTE Status: COMPLETED, summer 10:00", "3 _X y", "3 _Q z"], Gedcom7Output.Structure(lines, "1 BAPL"));
+    }
 }

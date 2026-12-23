@@ -45,7 +45,8 @@ internal static class Gedcom7RequiredStructures
     /// migrated, so the dates it looks at are still as they were read.
     /// </summary>
     /// <param name="node">The structure, whose substructures are changed or replaced in place.</param>
-    public static void Add(Gedcom7Node node)
+    /// <param name="isReadFromGedcom7">Whether the structure is from a 7.0 file, whose dates are written as read.</param>
+    public static void Add(Gedcom7Node node, bool isReadFromGedcom7)
     {
         if (node.Tag == "ASSO" && !Has(node, "ROLE"))
         {
@@ -64,12 +65,12 @@ internal static class Gedcom7RequiredStructures
 
         if (node.Tag == "PLAC")
         {
-            ReplaceMapsWithOneCoordinate(node);
+            ReplaceMapsWithoutCoordinates(node);
         }
 
         if (Ordinances.Contains(node.Tag))
         {
-            DateStatuses(node);
+            DateStatuses(node, isReadFromGedcom7);
         }
 
         // SLGC FAMC {1:1}. Which family the child was sealed to isn't known, so it is the pointer to nothing.
@@ -119,9 +120,9 @@ internal static class Gedcom7RequiredStructures
         }
     }
 
-    // MAP LATI {1:1} and LONG {1:1}. A coordinate can't be made up, so a map with one of them is replaced by a NOTE
-    // under the place that gives it.
-    private static void ReplaceMapsWithOneCoordinate(Gedcom7Node place)
+    // MAP LATI {1:1} and LONG {1:1}. A coordinate can't be made up, so a map without both is replaced by a NOTE under the
+    // place that gives what it has.
+    private static void ReplaceMapsWithoutCoordinates(Gedcom7Node place)
     {
         for (var i = 0; i < place.Children.Count; i++)
         {
@@ -129,34 +130,60 @@ internal static class Gedcom7RequiredStructures
             var latitude = map.Children.Find(child => child.Tag == "LATI");
             var longitude = map.Children.Find(child => child.Tag == "LONG");
 
-            if (map.Tag != "MAP" || (latitude == null) == (longitude == null))
+            if (map.Tag != "MAP" || (latitude == null && longitude == null))
             {
                 continue;
             }
 
-            place.Children[i] = latitude != null
-                ? new Gedcom7Node("NOTE", $"Latitude: {latitude.Payload}")
-                : new Gedcom7Node("NOTE", $"Longitude: {longitude.Payload}");
+            if (Gedcom7Coordinates.TryConvertLatitude(latitude?.Payload, out var gedcom7Latitude)
+                && Gedcom7Coordinates.TryConvertLongitude(longitude?.Payload, out var gedcom7Longitude))
+            {
+                latitude.Payload = gedcom7Latitude;
+                longitude.Payload = gedcom7Longitude;
+                continue;
+            }
+
+            var text = (latitude, longitude) switch
+            {
+                (_, null) => $"Latitude: {latitude.Payload}",
+                (null, _) => $"Longitude: {longitude.Payload}",
+                _ => $"Latitude: {latitude.Payload}, longitude: {longitude.Payload}",
+            };
+
+            place.Children[i] = map.ToNote(text);
         }
     }
 
     // ord-STAT DATE-exact {1:1}. A status with no date gets the ordinance's date when that is an exact date, and is
-    // otherwise replaced by a NOTE that gives it.
-    private static void DateStatuses(Gedcom7Node ordinance)
+    // otherwise replaced by a NOTE that gives it, as is one with a date of its own that isn't exact.
+    private static void DateStatuses(Gedcom7Node ordinance, bool isReadFromGedcom7)
     {
         var date = ordinance.Children.Find(child => child.Tag == "DATE");
-        var isDateExact = Gedcom7Migration.HasExactDate(ordinance);
+        var isDateExact = Gedcom7Migration.HasExactDate(ordinance, isReadFromGedcom7);
 
         for (var i = 0; i < ordinance.Children.Count; i++)
         {
             var status = ordinance.Children[i];
 
-            if (status.Tag != "STAT" || Has(status, "DATE"))
+            if (status.Tag != "STAT")
             {
                 continue;
             }
 
-            if (isDateExact)
+            var ownDate = status.Children.Find(child => child.Tag == "DATE");
+
+            if (ownDate != null)
+            {
+                if (!Gedcom7Migration.HasExactDate(status, isReadFromGedcom7))
+                {
+                    var time = ownDate.Children.Find(child => child.Tag == "TIME");
+                    var dateAndTime = time == null ? ownDate.Payload : $"{ownDate.Payload} {time.Payload}";
+                    var note = status.ToNote($"Status: {status.Payload}, {dateAndTime}");
+                    note.Children.AddRange(ownDate.Children.Where(child => child.Tag.StartsWith('_')));
+                    ordinance.Children[i] = note;
+                }
+            }
+            else if (isDateExact)
             {
                 var statusDate = new Gedcom7Node("DATE", date.Payload);
                 statusDate.Children.AddRange(date.Children.Where(child => child.Tag == "TIME").Select(time => new Gedcom7Node("TIME", time.Payload)));
@@ -164,7 +191,7 @@ internal static class Gedcom7RequiredStructures
             }
             else
             {
-                ordinance.Children[i] = new Gedcom7Node("NOTE", $"Status: {status.Payload}");
+                ordinance.Children[i] = status.ToNote($"Status: {status.Payload}");
             }
         }
     }

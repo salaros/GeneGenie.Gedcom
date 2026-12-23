@@ -78,7 +78,7 @@ public class GedcomMultimediaLink : GedcomRecord
         if (!string.IsNullOrEmpty(Title))
         {
             sw.Write(Environment.NewLine);
-            sw.Write($"{level} TITL {Title.Replace("@", "@@")}");
+            sw.Write($"{level} TITL {Util.LineText(Title, level)}");
         }
 
         if (Crop != null)

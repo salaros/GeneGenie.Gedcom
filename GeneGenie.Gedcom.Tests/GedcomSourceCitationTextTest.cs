@@ -33,4 +33,17 @@ public sealed class GedcomSourceCitationTextTest : IDisposable
 
         Assert.Contains("3 TEXT Text 2", File.ReadAllLines(output));
     }
+
+    /// <summary>
+    /// 5.5.1 also allows any number of TEXT lines directly under a source described in place, which has no DATA.
+    /// </summary>
+    [Fact]
+    public void Every_text_under_a_source_described_in_place_is_written_back()
+    {
+        var reader = GedcomRecordReader.CreateReader(files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", "1 SOUR A letter", "2 TEXT Text 1", "2 TEXT Text 2", "3 CONT continued")));
+
+        var written = Gedcom7SpecTests.Gedcom7Files.WriteGedcom551(files, reader.Database);
+
+        Assert.Equal(["3 TEXT Text 1", "3 TEXT Text 2", "4 CONT continued"], written.SkipWhile(line => !line.StartsWith("3 TEXT")).Take(3));
+    }
 }

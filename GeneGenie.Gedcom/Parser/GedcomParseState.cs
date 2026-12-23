@@ -118,6 +118,7 @@ public class GedcomParseState
     {
         // GEDCOM 7.0 has no level limit, so a level past the pool gets a pair of its own
         GedcomTagLevel pair;
+
         if (level >= 0 && level < pairPool.Length)
         {
             pair = pairPool[level] ??= new GedcomTagLevel();

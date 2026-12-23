@@ -34,8 +34,12 @@ internal static partial class Gedcom7Dates
     /// <param name="text">The 5.5.1 date, without an INT phrase.</param>
     /// <param name="date">The 7.0 date, or null if the text isn't a date 7.0 can express.</param>
     /// <param name="isReworded">True if more than the letter case changed, such as CIRCA written as EST.</param>
+    /// <param name="isReadFromGedcom7">
+    /// Whether the date is from a 7.0 file. Such a date keeps a day its month doesn't have, as the official date.ged has
+    /// in FRENCH_R 13 COMP 25, because it is written back as it was read.
+    /// </param>
     /// <returns>True if the text is a date 7.0 can express, which may be empty.</returns>
-    internal static bool TryConvert(string text, out string date, out bool isReworded)
+    internal static bool TryConvert(string text, out string date, out bool isReworded, bool isReadFromGedcom7 = false)
     {
         var words = text.ToUpperInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
         isReworded = false;
@@ -90,7 +94,7 @@ internal static partial class Gedcom7Dates
                 break;
             }
 
-            var single = ConvertDate(dateWords, wholeCalendar, ref isReworded);
+            var single = ConvertDate(dateWords, wholeCalendar, isReadFromGedcom7, ref isReworded);
 
             if (single == null)
             {
@@ -123,6 +127,59 @@ internal static partial class Gedcom7Dates
         const int DayMonthYear = 3;
 
         return words.Length == DayMonthYear && IsInteger(words[0]) && GregorianMonths.Contains(words[1]) && IsInteger(words[2]);
+    }
+
+    /// <summary>
+    /// Whether one 7.0 date is later than another: whether it starts later and ends later. MAR 1910 is later than 1909 and
+    /// than FEB 1910, but neither later nor earlier than 1910.
+    /// </summary>
+    /// <param name="first">A 7.0 date with no keyword, such as JULIAN 5 MAR 1700.</param>
+    /// <param name="second">The date to compare it with.</param>
+    /// <returns>True if the first is later, false if it isn't or nothing says so, as with an extension's calendar or epoch.</returns>
+    internal static bool IsLater(string first, string second)
+    {
+        return Days(first) is { } firstDays && Days(second) is { } secondDays
+            && firstDays.First > secondDays.First && firstDays.Last > secondDays.Last;
+    }
+
+    // The first and last day a 7.0 date can mean, or null if an extension defines its calendar or epoch.
+    private static (long First, long Last)? Days(string date)
+    {
+        var words = date.Split(' ').ToList();
+        var calendar = "GREGORIAN";
+
+        if (words.Count > 1 && IsCalendar(words[0]))
+        {
+            calendar = words[0];
+            words.RemoveAt(0);
+        }
+
+        var epoch = IsInteger(words[^1]) ? null : words[^1];
+
+        if (epoch != null)
+        {
+            words.RemoveAt(words.Count - 1);
+        }
+
+        if (IsExtensionTag(calendar) || (epoch != null && IsExtensionTag(epoch)))
+        {
+            return null;
+        }
+
+        // The year before 1 is 1 BCE, so it counts as 0.
+        var number = NumberOf(words[^1]);
+        var year = epoch == null ? number : 1 - number;
+        var monthIndex = words.Count > 1 ? Array.IndexOf(MonthsOf(calendar), words[^2]) : -1;
+        int? month = monthIndex >= 0 ? monthIndex + 1 : null;
+        int? day = month != null && words.Count > 2 ? (int)NumberOf(words[0]) : null;
+
+        return Gedcom7Calendars.Days(calendar, year, month, day);
+    }
+
+    // A day or year. 7.0 allows a year any number of digits, and one too long for an int is as late as can be.
+    private static long NumberOf(string digits)
+    {
+        return int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : int.MaxValue;
     }
 
     /// <summary>
@@ -177,7 +234,7 @@ internal static partial class Gedcom7Dates
     }
 
     // One date: date = [calendar D] [[day D] month D] year [D epoch]. Null if the words aren't one.
-    private static string ConvertDate(List<string> words, string wholeCalendar, ref bool isReworded)
+    private static string ConvertDate(List<string> words, string wholeCalendar, bool isReadFromGedcom7, ref bool isReworded)
     {
         var calendar = wholeCalendar;
         var rest = words;
@@ -215,6 +272,17 @@ internal static partial class Gedcom7Dates
             }
         }
 
+        // All known calendars restrict the day to be between 1 and a month-specific maximum (gedcom-2-data-types.md, Date).
+        if (rest.Count == MostParts && !isReadFromGedcom7)
+        {
+            var day = NumberOf(rest[0]);
+
+            if (day < 1 || day > MostDays(calendar, month, NumberOf(rest[^1]), epoch))
+            {
+                return null;
+            }
+        }
+
         string[] parts = [calendar, rest.Count == MostParts ? rest[0] : null, month, rest[^1], epoch];
         return string.Join(' ', parts.Where(part => part != null));
     }
@@ -228,13 +296,7 @@ internal static partial class Gedcom7Dates
             return word;
         }
 
-        var months = calendar switch
-        {
-            null or "GREGORIAN" or "JULIAN" => GregorianMonths,
-            "FRENCH_R" => FrenchMonths,
-            "HEBREW" => HebrewMonths,
-            _ => [],
-        };
+        var months = MonthsOf(calendar);
 
         if (months.Contains(word))
         {
@@ -250,6 +312,52 @@ internal static partial class Gedcom7Dates
         }
 
         return null;
+    }
+
+    private static string[] MonthsOf(string calendar)
+    {
+        return calendar switch
+        {
+            null or "GREGORIAN" or "JULIAN" => GregorianMonths,
+            "FRENCH_R" => FrenchMonths,
+            "HEBREW" => HebrewMonths,
+            _ => [],
+        };
+    }
+
+    // The most days a month has. A French or Hebrew month whose length depends on the year has the longer one, as
+    // historians don't agree on every such year. An extension's calendar, month or epoch has any number.
+    private static int MostDays(string calendar, string month, long year, string epoch)
+    {
+        const int ShortMonth = 29;
+        const int LongMonth = 30;
+
+        if (IsExtensionTag(month) || (calendar != null && IsExtensionTag(calendar)) || (epoch != null && IsExtensionTag(epoch)))
+        {
+            return int.MaxValue;
+        }
+
+        return (calendar, month) switch
+        {
+            ("FRENCH_R", "COMP") => 6,
+            ("FRENCH_R", _) => LongMonth,
+            ("HEBREW", "TVT" or "ADS" or "IYR" or "TMZ" or "ELL") => ShortMonth,
+            ("HEBREW", _) => LongMonth,
+            (_, "FEB") => IsLeapYear(calendar, epoch == null ? year : year - 1) ? ShortMonth : ShortMonth - 1,
+            (_, "APR" or "JUN" or "SEP" or "NOV") => LongMonth,
+            _ => LongMonth + 1,
+        };
+    }
+
+    // The year before 1 is 1 BCE, so a year before the common era is counted from 0 here: 5 BCE is a leap year as 4 is.
+    private static bool IsLeapYear(string calendar, long year)
+    {
+        const int YearsBetweenLeapYears = 4;
+        const int YearsInCentury = 100;
+        const int YearsBetweenLeapCenturies = 400;
+
+        return year % YearsBetweenLeapYears == 0
+            && (calendar == "JULIAN" || year % YearsInCentury != 0 || year % YearsBetweenLeapCenturies == 0);
     }
 
     private static bool IsCalendar(string word)

@@ -363,4 +363,30 @@ public sealed class Gedcom7HeaderTest : IDisposable
 
         Assert.Contains("1 SCHMA", Gedcom7Output.Structure(lines, "0 HEAD"));
     }
+
+    /// <summary>
+    /// A citation under the header's NOTE keeps its DATA, with the DATE one level below it.
+    /// </summary>
+    [Fact]
+    public void Citation_under_the_header_note_keeps_its_data()
+    {
+        string[] note = ["1 NOTE About the file", "2 SOUR @S1@", "3 PAGE 1", "3 DATA", "4 DATE 1 JAN 1900", "4 TEXT As written"];
+
+        var lines = Gedcom7Output.FromGedcom7(files, note, "0 @S1@ SOUR", "1 TITL Book");
+
+        Assert.Equal(note, Gedcom7Output.Structure(lines, note[0]));
+    }
+
+    /// <summary>
+    /// A citation under the header's NOTE is written as any other citation is.
+    /// </summary>
+    [Fact]
+    public void Citation_under_the_headers_note_is_written_back()
+    {
+        string[] note = ["1 NOTE About", "2 SOUR @S1@", "3 DATA", "4 DATE JULIAN 1 JAN 1700", "5 PHRASE New year"];
+
+        var written = Gedcom7Output.FromGedcom7(files, note, "0 @S1@ SOUR", "1 TITL Book");
+
+        Assert.Equal(note, Gedcom7Output.Structure(written, note[0]));
+    }
 }

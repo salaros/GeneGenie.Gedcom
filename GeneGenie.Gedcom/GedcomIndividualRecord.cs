@@ -583,7 +583,6 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
         get
         {
             GedcomChangeDate realChangeDate = base.ChangeDate;
-            GedcomRecord record;
             GedcomChangeDate childChangeDate;
             foreach (GedcomName name in Names)
             {
@@ -624,17 +623,6 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             foreach (GedcomFamilyLink spouseIn in SpouseIn)
             {
                 childChangeDate = spouseIn.ChangeDate;
-                if (childChangeDate != null && realChangeDate != null && childChangeDate > realChangeDate)
-                {
-                    realChangeDate = childChangeDate;
-                }
-            }
-
-            foreach (string submitterID in SubmitterRecords)
-            {
-                record = Database[submitterID];
-                if (record == null) continue;
-                childChangeDate = record.ChangeDate;
                 if (childChangeDate != null && realChangeDate != null && childChangeDate > realChangeDate)
                 {
                     realChangeDate = childChangeDate;
@@ -1644,7 +1632,7 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             tw.Write(Environment.NewLine);
             tw.Write(levelPlusOne);
             tw.Write(" RFN ");
-            string line = PermanentRecordFileNumber.Replace("@", "@@");
+            var line = Util.LineText(PermanentRecordFileNumber, Level + 1);
             tw.Write(line);
         }
 
@@ -1653,7 +1641,7 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             tw.Write(Environment.NewLine);
             tw.Write(levelPlusOne);
             tw.Write(" AFN ");
-            string line = AncestralFileNumber.Replace("@", "@@");
+            var line = Util.LineText(AncestralFileNumber, Level + 1);
             tw.Write(line);
         }
 

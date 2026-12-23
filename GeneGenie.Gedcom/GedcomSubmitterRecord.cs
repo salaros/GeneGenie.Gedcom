@@ -226,7 +226,7 @@ public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRec
         sw.Write(Environment.NewLine);
         sw.Write(levelPlusOne);
         sw.Write(" NAME ");
-        sw.Write(name);
+        sw.Write(Util.LineText(name, Level + 1));
 
         if (Address != null)
         {

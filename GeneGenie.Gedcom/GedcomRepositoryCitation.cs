@@ -217,12 +217,12 @@ public class GedcomRepositoryCitation : GedcomRecord, IEquatable<GedcomRepositor
                 sw.Write(Environment.NewLine);
                 sw.Write(levelPlusOne);
                 sw.Write(" CALN ");
-                string line = callNumber.Replace("@", "@@");
+                string line = Util.LineText(callNumber, Level + 1);
                 sw.Write(line);
 
                 SourceMediaType mediaType = MediaTypes[i];
                 int otherIndex = 0;
-                string medium = mediaType switch
+                var medium = mediaType switch
                 {
                     SourceMediaType.None => null,
                     SourceMediaType.Other => OtherMediaTypes[otherIndex++],

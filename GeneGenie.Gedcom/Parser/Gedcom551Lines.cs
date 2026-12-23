@@ -21,7 +21,7 @@ internal static class Gedcom551Lines
         var records = new List<Gedcom7Node>();
         var open = new List<Gedcom7Node>();
 
-        foreach (var line in text.ReplaceLineEndings("\n").Split('\n'))
+        foreach (var line in text.Split(Util.NewLineArray, StringSplitOptions.None))
         {
             if (string.IsNullOrWhiteSpace(line))
             {
@@ -51,7 +51,21 @@ internal static class Gedcom551Lines
             open.Add(node);
         }
 
+        records.ForEach(JoinContinuedPayload);
         return records;
+    }
+
+    // CONT is part of the line it is under, so its text goes into that line's payload, after a line feed.
+    private static void JoinContinuedPayload(Gedcom7Node node)
+    {
+        if (!node.HoldsPointer)
+        {
+            var continuations = node.Children.Where(child => child.Tag == "CONT" && child.Children.Count == 0).Select(child => child.Payload);
+            node.Payload = string.Join('\n', continuations.Prepend(node.Payload));
+            node.Children.RemoveAll(child => child.Tag == "CONT" && child.Children.Count == 0);
+        }
+
+        node.Children.ForEach(JoinContinuedPayload);
     }
 
     private static (int Level, Gedcom7Node Node) ParseLine(string line)

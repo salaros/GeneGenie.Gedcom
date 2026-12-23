@@ -69,8 +69,8 @@ internal static partial class Gedcom7Enumerations
     ];
 
     // The sets, from enumerationsets.tsv. A set with OTHER writes a value it doesn't have as OTHER with a PHRASE.
-    // ADOP and the event a citation is cited from have no OTHER, but have a PHRASE, so they write BOTH, which the
-    // reader also takes an unknown ADOP for, and EVEN, a generic event. A citation's EVEN holds one event type, so a
+    // ADOP and the event a citation is cited from have no OTHER, but have a PHRASE, so they write BOTH and
+    // EVEN, a generic event. A citation's EVEN holds one event type, so a
     // 5.5.1 list there is written as its first event type. SEX follows the migration guide (SEX
     // Values). The other sets without OTHER have no PHRASE either, so their structure is replaced by a NOTE.
     private static readonly Enumeration Adoptions = new(["HUSB", "WIFE", "BOTH"], "BOTH");
@@ -236,11 +236,7 @@ internal static partial class Gedcom7Enumerations
 
             var migrated = values.Select(Value).ToList();
 
-            // Text with a line break, written as CONT lines under the payload, is never a value of the set, and its
-            // CONT lines go with the text to the PHRASE or NOTE that holds it.
-            var continuations = structure.Children.Where(child => child.Tag == "CONT").ToList();
-
-            if (!migrated.Contains(null) && continuations.Count == 0)
+            if (!migrated.Contains(null))
             {
                 structure.Payload = string.Join(", ", migrated);
                 return structure;
@@ -251,19 +247,14 @@ internal static partial class Gedcom7Enumerations
 
             if (firstOfList == null && Unlisted == null)
             {
-                var note = new Gedcom7Node("NOTE", NoteLabel == null ? description : $"{NoteLabel}: {description}");
-                note.Children.AddRange(continuations);
-                return note;
+                return structure.ToNote(NoteLabel == null ? description : $"{NoteLabel}: {description}");
             }
 
             structure.Payload = firstOfList ?? Unlisted;
 
-            if (!ByFirstLetter && !structure.Children.Exists(child => child.Tag == "PHRASE"))
+            if (!ByFirstLetter)
             {
-                var phrase = new Gedcom7Node("PHRASE", description);
-                phrase.Children.AddRange(continuations);
-                structure.Children.RemoveAll(continuations.Contains);
-                structure.Children.Insert(0, phrase);
+                structure.AddPhrase(description);
             }
 
             return structure;

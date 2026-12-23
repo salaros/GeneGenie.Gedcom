@@ -225,4 +225,21 @@ public sealed class Gedcom7NameTest : IDisposable
 
         Assert.Equal(["1 NAME unknown /Smith/"], Gedcom7Output.Structure(lines, "1 NAME unknown /Smith/"));
     }
+
+    /// <summary>
+    /// A 7.0 name has two slashes, around the surname, or none (grammar.abnf, PersonalName). A single one gets its
+    /// pair, and any after the second becomes a space.
+    /// </summary>
+    /// <param name="name">The 5.5.1 NAME lines, with a bar between lines.</param>
+    /// <param name="expected">The 7.0 line.</param>
+    [Theory]
+    [InlineData("1 NAME Ann/Lee", "1 NAME Ann/Lee/")]
+    [InlineData("1 NAME Ann /Lee/ a/k/a Annie", "1 NAME Ann /Lee/ a k a Annie")]
+    [InlineData("1 NAME Ann /Lee/|2 ROMN Ann /Li", "2 TRAN Ann /Li/")]
+    public void Name_with_an_unpaired_slash_is_written_with_a_pair(string name, string expected)
+    {
+        var lines = Gedcom7Output.FromGedcom551(files, ["0 @I1@ INDI", .. name.Split('|')]);
+
+        Assert.Contains(expected, lines);
+    }
 }

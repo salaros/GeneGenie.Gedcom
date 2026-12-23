@@ -253,4 +253,24 @@ public sealed class Gedcom7KeptStructureTest : IDisposable
     {
         return GedcomRecordReader.CreateReader(files.Write(Gedcom7Files.Gedcom7(Gedcom7Files.Lines(lines))), replaceXRefs: false).Database;
     }
+
+    /// <summary>
+    /// An ordinance is written to 5.5.1 as it was read, but without what only 7.0 has under its place and its citations.
+    /// </summary>
+    /// <param name="ordinance">The 7.0 ordinance, with a bar between lines.</param>
+    /// <param name="expected">The 5.5.1 ordinance, with a bar between lines.</param>
+    [Theory]
+    [InlineData("1 BAPL|2 PLAC Logan|3 LANG en|3 TRAN Logan UT|4 LANG en-US|3 MAP|4 LATI N41.7|4 LONG W111.8|3 EXID 1|4 TYPE http://example.com|3 _FOO x", "1 BAPL|2 PLAC Logan|3 _FOO x")]
+    [InlineData("1 CONL|2 SOUR @S1@|3 EVEN BIRT|4 ROLE GODP|3 OBJE @O1@|4 TITL Page|4 CROP|5 TOP 1|3 PAGE 2", "1 CONL|2 SOUR @S1@|3 EVEN BIRT|4 ROLE (Godparent)|3 OBJE @O1@|3 PAGE 2")]
+    [InlineData("1 CONL|2 SOUR @S1@|3 EVEN BIRT|4 ROLE OTHER|5 PHRASE Midwife", "1 CONL|2 SOUR @S1@|3 EVEN BIRT|4 ROLE (Midwife)")]
+    [InlineData("1 ENDL|2 PLAC Logan|3 CONT Utah", "1 ENDL|2 PLAC Logan|3 CONT Utah")]
+    [InlineData("1 ENDL|2 SOUR @S1@|3 EVEN BIRT|4 ROLE CHIL", "1 ENDL|2 SOUR @S1@|3 EVEN BIRT|4 ROLE CHIL")]
+    public void Ordinance_is_written_to_gedcom551_without_what_only_7_0_has_under_it(string ordinance, string expected)
+    {
+        var database = Read($"0 @I1@ INDI|{ordinance}|0 @S1@ SOUR|1 TITL Book|0 @O1@ OBJE|1 FILE a.jpg|2 FORM image/jpeg");
+
+        var written = Gedcom7Files.WriteGedcom551(files, database);
+
+        Assert.Equal(Gedcom7Files.Lines(expected), Gedcom7Output.Structure(written, Gedcom7Files.Lines(expected)[0]));
+    }
 }
