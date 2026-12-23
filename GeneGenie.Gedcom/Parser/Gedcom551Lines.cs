@@ -28,7 +28,10 @@ internal static class Gedcom551Lines
                 continue;
             }
 
-            var (level, node) = ParseLine(line);
+            var (levelWritten, node) = ParseLine(line);
+
+            // A line that skips a level is under the line before it.
+            var level = Math.Min(levelWritten, open.Count);
 
             if (node.Tag == "CONC")
             {
@@ -64,6 +67,16 @@ internal static class Gedcom551Lines
     // several lines that starts with what could be a pointer is text, except where 5.5.1 has a pointer.
     private static void JoinContinuedPayload(Gedcom7Node node, string parentTag)
     {
+        // 5.5.1 has nothing under a CONT, so what is there is under the line it continues.
+        for (var i = 0; i < node.Children.Count; i++)
+        {
+            if (node.Children[i].Tag == "CONT")
+            {
+                node.Children.InsertRange(i + 1, node.Children[i].Children);
+                node.Children[i].Children.Clear();
+            }
+        }
+
         var continuations = node.Children.Where(child => child.Tag == "CONT").ToList();
         var isPointer = node.HoldsPointer && !node.Tag.StartsWith('_') && (node.Tag == "NOTE" || Gedcom7LineWriter.IsPointerStructure(parentTag.TrimStart('_'), node.Tag));
 
@@ -72,9 +85,6 @@ internal static class Gedcom551Lines
             node.HoldsPointer = false;
             node.Payload = string.Join('\n', continuations.Select(continuation => continuation.Payload).Prepend(node.Payload));
             node.Children.RemoveAll(continuations.Contains);
-
-            // 5.5.1 has nothing under a CONT either.
-            node.Children.InsertRange(0, continuations.SelectMany(continuation => continuation.Children));
         }
 
         node.Children.ForEach(child => JoinContinuedPayload(child, node.Tag));

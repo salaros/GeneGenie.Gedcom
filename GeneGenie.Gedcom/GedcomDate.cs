@@ -757,7 +757,7 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
 
         // An escape that names a calendar 5.5.1 doesn't have, such as @#DISLAMIC@, stays in the text, as the date means
         // nothing without it.
-        HasUnknownCalendar = CalendarEscapes().Matches(inputDate).Any(match => EscapeOf(match.Groups[1].Value) == null);
+        HasUnknownCalendar = CalendarEscapes().Matches(SplitPhrase(inputDate).Date).Any(match => EscapeOf(match.Groups[1].Value) == null);
 
         if (HasUnknownCalendar)
         {
@@ -806,7 +806,7 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
             if (dateTime1 != null)
             {
                 // We only got a year, so we need to interpret that as a range from the start to the end of the year.
-                dateTime2 = dateTime1.Value.AddYears(1).AddSeconds(-1);
+                dateTime2 = LastSecond(dateTime1.Value, 12);
                 partsParsed2 = 1;
                 AddParserMessage(ParserMessageIds.InterpretedAsYearRange, inputDate, dateTime1, dateTime2);
             }
@@ -819,7 +819,7 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
             if (dateTime1 != null)
             {
                 // We only got a month and year, so we need to interpret that as a range from the start to the end of the month.
-                dateTime2 = dateTime1.Value.AddMonths(1).AddSeconds(-1);
+                dateTime2 = LastSecond(dateTime1.Value, 1);
                 partsParsed2 = 2;
                 AddParserMessage(ParserMessageIds.InterpretedAsMonthRange, inputDate, dateTime1, dateTime2);
             }
@@ -1019,9 +1019,7 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
     // FROM JULIAN 1700 becomes FROM @#DJULIAN@ 1700. The phrase of an interpreted date is left as it is.
     private static string Gedcom7CalendarsAsEscapes(string text)
     {
-        var phraseStart = text.IndexOf('(');
-        var date = phraseStart < 0 ? text : text[..phraseStart];
-        var phrase = phraseStart < 0 ? string.Empty : text[phraseStart..];
+        var (date, phrase) = SplitPhrase(text);
 
         date = Gedcom7CalendarAfterKeyword.Replace(date, match =>
         {
@@ -1031,6 +1029,13 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
         });
 
         return date + phrase;
+    }
+
+    // Splits a date from the bracketed phrase after it, as in INT 1 JAN 1900 (New year's day). What is in the phrase is text.
+    private static (string Date, string Phrase) SplitPhrase(string text)
+    {
+        var phraseStart = text.IndexOf('(');
+        return phraseStart < 0 ? (text, string.Empty) : (text[..phraseStart], text[phraseStart..]);
     }
 
     // The 5.5.1 name of the calendar in an escape, or null if 5.5.1 has none by that name. Some programs leave out the D that
@@ -1089,6 +1094,12 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
         return gedcomMonth - 1;
     }
 
+    // The last second of the months that start with a date, or the last a DateTime has, as in December 9999.
+    private static DateTime LastSecond(DateTime start, int months)
+    {
+        return start > DateTime.MaxValue.AddMonths(-months) ? DateTime.MaxValue.Date.Add(new TimeSpan(23, 59, 59)) : start.AddMonths(months).AddSeconds(-1);
+    }
+
     // The calendar escape after AND or TO that starts the second date of a period or range.
     [GeneratedRegex(@"\b(AND|TO) +@#([^@]*)@ *", RegexOptions.IgnoreCase)]
     private static partial Regex SecondDateCalendar();
@@ -1109,7 +1120,8 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
     /// <returns>The date with its other at signs doubled.</returns>
     internal static string EscapeAtSigns(string dateText)
     {
-        return CalendarEscapeOrAtSign().Replace(dateText, match => match.Length > 1 ? match.Value : "@@");
+        var (date, phrase) = SplitPhrase(dateText);
+        return CalendarEscapeOrAtSign().Replace(date, match => match.Length > 1 ? match.Value : "@@") + phrase.Replace("@", "@@");
     }
 
     // A calendar escape, with the name in it.

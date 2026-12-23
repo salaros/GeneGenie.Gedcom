@@ -210,6 +210,10 @@ public sealed class Gedcom7KeptLineTest : IDisposable
     [InlineData("0 @I1@ INDI|1 NO MARR|2 DATE TO 1900", "1 NO MARR|2 DATE TO 1900")]
     [InlineData("0 @S1@ SOUR|1 DATA|2 EVEN BIRT|3 DATE 1900", "1 DATA|2 EVEN BIRT|3 DATE|4 PHRASE 1900")]
     [InlineData("0 @I1@ INDI|1 BIRT Y|2 DATE ()", "1 BIRT Y")]
+    [InlineData("0 @I1@ INDI|1 CREA|2 DATE 5 JAN 1699/00", "1 CREA|2 DATE 5 JAN 1700|3 _PHRASE 5 JAN 1699/00")]
+    [InlineData("0 @I1@ INDI|1 CHAN|2 DATE 5 JAN 1699/00", "1 CHAN|2 DATE 5 JAN 1700|3 _PHRASE 5 JAN 1699/00")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 STAT COMPLETED|3 DATE 5 JAN 1699/00", "1 BAPL|2 STAT COMPLETED|3 DATE 5 JAN 1700|4 _PHRASE 5 JAN 1699/00")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 STAT COMPLETED|3 DATE INT 5 JAN 1700 (old book)", "1 BAPL|2 STAT COMPLETED|3 DATE 5 JAN 1700|4 _PHRASE old book")]
     [InlineData("0 @I1@ INDI|1 BIRT|2 DATE @#DHEBREW@ 5700 B.C.", "1 BIRT|2 DATE|3 PHRASE @@#DHEBREW@ 5700 B.C.")]
     [InlineData("0 @I1@ INDI|1 BIRT|2 DATE @#DISLAMIC@ 5 JAN 1400", "1 BIRT|2 DATE|3 PHRASE @@#DISLAMIC@ 5 JAN 1400")]
     public void Date_is_one_7_0_allows_there(string recordLines, string expected)
@@ -230,6 +234,11 @@ public sealed class Gedcom7KeptLineTest : IDisposable
     [InlineData("0 @I1@ INDI|1 NAME A\tB /C/", "1 NAME A B /C/")]
     [InlineData("0 @I1@ INDI|1 NAME A|2 ROMN C|3 CONT d", "1 NAME A|2 TRAN C d|3 LANG und-Latn")]
     [InlineData("0 @O1@ OBJE|1 FILE http://a.b/c d|2 FORM jpg", "1 FILE http://a.b/c%20d|2 FORM image/jpeg")]
+    [InlineData("0 @O1@ OBJE|1 FILE file:///C:/a b\"<c>.jpg|2 FORM jpg", "1 FILE file:///C:/a%20b%22%3Cc%3E.jpg|2 FORM image/jpeg")]
+    [InlineData("0 @O1@ OBJE|1 FILE file:///C:\\Photos\\a^d.jpg|2 FORM jpg", "1 FILE file:///C:/Photos/a%5Ed.jpg|2 FORM image/jpeg")]
+    [InlineData("0 @O1@ OBJE|1 FILE http://a.b/%20c?d=[1]#e|2 FORM jpg", "1 FILE http://a.b/%20c?d=[1]#e|2 FORM image/jpeg")]
+    [InlineData("0 @I1@ INDI|1 NAME A /B/|2 ROMN|3 TYPE pinyin", "1 NAME A /B/")]
+    [InlineData("0 @I1@ INDI|1 NAME A /B/|2 FONE|3 TYPE kana|2 FONE c", "1 NAME A /B/|2 TRAN c|3 LANG und")]
     public void Characters_7_0_does_not_allow_are_replaced(string recordLines, string expected)
     {
         var written = Written(recordLines, expected.Split('|')[0]);
@@ -247,9 +256,200 @@ public sealed class Gedcom7KeptLineTest : IDisposable
     [InlineData("0 @I1@ INDI|1 NAME A|2 GIVN Ann|2 GIVN|3 _X y", "1 NAME A|2 GIVN Ann|2 GIVN|3 _X y")]
     [InlineData("0 @I1@ INDI|1 CHAN|2 DATE 1 JAN 2000|2 SNOTE @VOID@", "1 CHAN|2 DATE 1 JAN 2000|2 SNOTE @VOID@")]
     [InlineData("0 @I1@ INDI|1 CHAN|2 DATE 1 JAN 2000|2 NOTE a|2 SNOTE @VOID@", "1 CHAN|2 DATE 1 JAN 2000|2 NOTE a|2 SNOTE @VOID@")]
+    [InlineData("0 @I1@ INDI|1 CHAN|2 DATE 7 SEP 2003|2 _X @VOID@", "1 CHAN|2 DATE 7 SEP 2003|2 _X @VOID@")]
+    [InlineData("0 @I1@ INDI|1 CHAN|2 DATE 7 SEP 2003|2 NOTE a|2 _X @VOID@", "1 CHAN|2 DATE 7 SEP 2003|2 NOTE a|2 _X @VOID@")]
+    [InlineData("0 @L1@ _LOC Paris|1 _LAT @VOID@|2 _Q a|1 NAME b", "0 @L1@ _LOC Paris|1 _LAT @VOID@|2 _Q a|1 NAME b")]
+    [InlineData("0 @L1@ _LOC @L1@|1 NAME b", "0 @L1@ _LOC @L1@|1 NAME b")]
+    [InlineData("0 @L1@ _LOC @VOID@|1 NAME b", "0 @L1@ _LOC @VOID@|1 NAME b")]
+    [InlineData("0 @L1@ _PLACE @L1@|1 _X a", "0 @L1@ _PLACE @L1@|1 _X a")]
+    [InlineData("0 @L1@ _PLACE @VOID@|1 _X a", "0 @L1@ _PLACE @VOID@|1 _X a")]
+    [InlineData("0 @F1@ FAM|1 WIFE @I1@|2 PHRASE Partner|0 @I1@ INDI|1 SEX M|1 FAMS @F1@", "0 @F1@ FAM|1 WIFE @I1@|2 PHRASE Partner")]
+    [InlineData("0 @F1@ FAM|1 HUSB @I1@|0 @I1@ INDI|1 SEX F|1 FAMS @F1@", "0 @F1@ FAM|1 HUSB @I1@")]
+    [InlineData("0 @I1@ INDI|1 ALIA @I2@|1 ALIA @I2@|2 PHRASE Bob|0 @I2@ INDI", "0 @I1@ INDI|1 ALIA @I2@|1 ALIA @I2@|2 PHRASE Bob")]
+    [InlineData("0 @I1@ INDI|1 ALIA @I2@|2 PHRASE Ann|1 ALIA @I2@|2 PHRASE Bob|0 @I2@ INDI", "0 @I1@ INDI|1 ALIA @I2@|2 PHRASE Ann|1 ALIA @I2@|2 PHRASE Bob")]
+    [InlineData("0 @F1@ FAM|1 CHIL @I1@|2 PHRASE a|1 CHIL @I1@|2 PHRASE b|2 _X c|0 @I1@ INDI|1 FAMC @F1@", "0 @F1@ FAM|1 CHIL @I1@|2 PHRASE a|1 CHIL @I1@|2 PHRASE b|2 _X c")]
+    [InlineData("0 @F1@ FAM|1 SLGS|2 TEMP a|3 CONT b", "1 SLGS|2 TEMP a|3 CONT b")]
+    [InlineData("0 @I1@ INDI|1 FAMC @F1@|2 SNOTE @VOID@|2 SNOTE @N1@|0 @F1@ FAM|1 CHIL @I1@|0 @N1@ SNOTE a", "1 FAMC @F1@|2 SNOTE @VOID@|2 SNOTE @N1@")]
+    [InlineData("0 @I1@ INDI|1 FAMS @F1@|2 SNOTE @N1@|2 SNOTE @VOID@|2 SNOTE @N2@|0 @F1@ FAM|1 HUSB @I1@|0 @N1@ SNOTE a|0 @N2@ SNOTE b", "1 FAMS @F1@|2 SNOTE @N1@|2 SNOTE @VOID@|2 SNOTE @N2@")]
+    [InlineData("0 @S1@ SOUR|1 SNOTE @N2@|1 SNOTE @N1@|1 DATA|2 SNOTE @N2@|0 @N1@ SNOTE a|0 @N2@ SNOTE b", "0 @S1@ SOUR|1 SNOTE @N2@|1 SNOTE @N1@|1 DATA|2 SNOTE @N2@")]
+    [InlineData("0 @I1@ INDI|1 FAMC @F1@|1 ADOP|2 FAMC @F1@|3 ADOP BOTH|0 @F1@ FAM|1 CHIL @I1@", "1 FAMC @F1@")]
+    [InlineData("0 @I1@ INDI|1 FAMC @F1@|1 ADOP Y|2 FAMC @F1@|0 @F1@ FAM|1 CHIL @I1@", "1 FAMC @F1@")]
+    [InlineData("0 @I1@ INDI|1 FAMC @F1@|1 BIRT|2 FAMC @F1@|0 @F1@ FAM|1 CHIL @I1@", "1 FAMC @F1@")]
+    [InlineData("0 @I1@ INDI|1 FAMC @F1@|2 PEDI ADOPTED|1 ADOP|2 FAMC @F1@|0 @F1@ FAM|1 CHIL @I1@", "1 FAMC @F1@|2 PEDI ADOPTED")]
+    [InlineData("0 @F1@ FAM|1 HUSB @VOID@|1 HUSB @I2@|1 WIFE @I3@|0 @I2@ INDI|0 @I3@ INDI", "0 @F1@ FAM|1 _HUSB @VOID@|1 HUSB @I2@|1 WIFE @I3@")]
+    [InlineData("0 @F1@ FAM|1 HUSB @I2@|1 HUSB @VOID@|0 @I2@ INDI", "0 @F1@ FAM|1 _HUSB @VOID@|1 HUSB @I2@")]
+    [InlineData("0 @I1@ INDI|1 ADOP Y|2 FAMC @F1@|3 ADOP HUSB|2 FAMC @VOID@|3 ADOP WIFE|0 @F1@ FAM|1 CHIL @I1@", "1 ADOP Y|2 _FAMC @VOID@|3 ADOP WIFE|2 FAMC @F1@|3 ADOP HUSB")]
     public void Line_of_a_7_0_file_comes_back_where_it_was(string recordLines, string expected)
     {
         var written = Gedcom7Output.FromGedcom7(files, [], recordLines.Split('|'));
+
+        Assert.Equal(expected.Split('|'), Gedcom7Output.Structure(written, expected.Split('|')[0]));
+    }
+
+    /// <summary>
+    /// 7.0 lets a file define its own tags in SCHMA, so one that a 5.5.1 program uses for something else, such as _URL, means
+    /// what the file says.
+    /// </summary>
+    /// <param name="tag">The tag.</param>
+    /// <param name="recordLines">The records, lines separated by a bar.</param>
+    /// <param name="expected">The structure in the 7.0 file, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("_URL", "0 @I1@ INDI|1 BIRT Y|2 _URL 12345", "1 BIRT Y|2 _URL 12345")]
+    [InlineData("_URL", "0 @S1@ SOUR|1 TITL a|1 _URL 12345", "0 @S1@ SOUR|1 _URL 12345|1 TITL a")]
+    [InlineData("_EMAIL", "0 @I1@ INDI|1 BIRT Y|2 _EMAIL 5|3 _X y", "1 BIRT Y|2 _EMAIL 5|3 _X y")]
+    [InlineData("_AKA", "0 @I1@ INDI|1 _AKA Bob|2 _X y", "0 @I1@ INDI|1 _AKA Bob|2 _X y")]
+    [InlineData("_UID", "0 @I1@ INDI|1 _UID 5", "0 @I1@ INDI|1 _UID 5")]
+    [InlineData("_UID", "0 @S1@ SOUR|1 _UID 5", "0 @S1@ SOUR|1 _UID 5")]
+    [InlineData("_HEIG", "0 @I1@ INDI|1 _HEIG 180", "0 @I1@ INDI|1 _HEIG 180")]
+    [InlineData("_WEIG", "0 @I1@ INDI|1 _WEIG 80|2 DATE 1900", "0 @I1@ INDI|1 _WEIG 80|2 DATE 1900")]
+    [InlineData("_MILT", "0 @I1@ INDI|1 _MILT a", "0 @I1@ INDI|1 _MILT a")]
+    [InlineData("_MDCL", "0 @I1@ INDI|1 _MDCL a", "0 @I1@ INDI|1 _MDCL a")]
+    [InlineData("_MSTAT", "0 @F1@ FAM|1 _MSTAT a", "0 @F1@ FAM|1 _MSTAT a")]
+    public void Tag_defined_in_the_schema_is_not_another_programs(string tag, string recordLines, string expected)
+    {
+        var written = Gedcom7Output.FromGedcom7(files, ["1 SCHMA", $"2 TAG {tag} https://example.com/a"], recordLines.Split('|'));
+
+        Assert.Equal(expected.Split('|'), Gedcom7Output.Structure(written, expected.Split('|')[0]));
+    }
+
+    /// <summary>
+    /// Where 7.0 has one line with a tag, a line that it can't hold doesn't take the place of one that it can.
+    /// </summary>
+    /// <param name="recordLines">The records, lines separated by a bar.</param>
+    /// <param name="expected">The structure in the 7.0 file, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("0 @I1@ INDI|1 SLGC|2 FAMC @I1@|2 FAMC @F1@|0 @F1@ FAM", "1 SLGC|2 _FAMC @I1@|2 FAMC @F1@")]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 PLAC x|3 MAP|4 _X y|3 MAP|4 LATI N1|4 LONG E1", "2 PLAC x|3 _MAP|4 _X y|3 MAP|4 LATI N1|4 LONG E1")]
+    [InlineData("0 @I1@ INDI|1 CREA|2 DATE 1900|1 CREA|2 DATE 1 JAN 1900", "0 @I1@ INDI|1 _CREA|2 DATE 1900|1 CREA|2 DATE 1 JAN 1900")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 STAT|3 DATE 1 JAN 1900|2 STAT COMPLETED|3 DATE 1 JAN 1901", "1 BAPL|2 _STAT|3 DATE 1 JAN 1900|2 STAT COMPLETED|3 DATE 1 JAN 1901")]
+    [InlineData("0 @I1@ INDI|1 ADOP|2 FAMC @I1@|2 FAMC @F1@|0 @F1@ FAM", "1 ADOP|2 _FAMC @I1@|2 FAMC @F1@")]
+    [InlineData("0 @F1@ FAM|1 HUSB @S1@|1 HUSB @I2@|0 @I2@ INDI|1 SEX M|0 @S1@ SOUR|1 TITL x", "0 @F1@ FAM|1 _HUSB @S1@|1 HUSB @I2@")]
+    public void Line_7_0_cannot_hold_leaves_the_place_free(string recordLines, string expected)
+    {
+        var written = Written(recordLines, expected.Split('|')[0]);
+
+        Assert.Equal(expected, written);
+    }
+
+    /// <summary>
+    /// 7.0 names the program that gave a record its number, so a number that can't be given the program its file names keeps
+    /// its own tag as an extension.
+    /// </summary>
+    /// <param name="recordLines">The records, lines separated by a bar.</param>
+    /// <param name="expected">The structure in the 7.0 file, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 RIN 5", "1 BAPL|2 _RIN 5")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 NOTE x|3 RIN 5", "1 BAPL|2 NOTE x|3 _RIN 5")]
+    [InlineData("0 @I1@ INDI|1 RIN 5|1 RIN|2 _X y", "1 _RIN|2 _X y")]
+    [InlineData("0 @I1@ INDI|1 RIN 5|1 RIN @I1@", "1 EXID @@I1@|2 TYPE https://gedcom.io/terms/v7/RIN")]
+    [InlineData("0 @I1@ INDI|1 RIN @I1@", "1 EXID @@I1@|2 TYPE https://gedcom.io/terms/v7/RIN")]
+    public void Record_number_is_not_given_to_the_saving_program(string recordLines, string expected)
+    {
+        var written = Written(recordLines, expected.Split('|')[0]);
+
+        Assert.Equal(expected, written);
+    }
+
+    /// <summary>
+    /// 7.0 has no structure with neither a payload nor a line under it, even where what was there can't be written.
+    /// </summary>
+    /// <param name="recordLines">The records, lines separated by a bar.</param>
+    /// <param name="emptied">The line that would have nothing under it.</param>
+    [Theory]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 DATE|3 TIME noon", "2 DATE")]
+    [InlineData("0 @I1@ INDI|1 BAPL|2 DATE ()|3 TIME noon", "2 DATE")]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 SDATE|3 TIME noon", "2 SDATE")]
+    public void Structure_left_empty_is_left_out(string recordLines, string emptied)
+    {
+        var written = Gedcom7Output.FromGedcom551(files, recordLines.Split('|'));
+
+        Assert.DoesNotContain(emptied, written);
+    }
+
+    /// <summary>
+    /// The header's DATA is left out too when its DATE, which isn't an exact one, is all it had.
+    /// </summary>
+    [Fact]
+    public void Header_data_left_empty_is_left_out()
+    {
+        var written = Gedcom7Output.FromGedcom551File(files, ["0 HEAD", "1 SOUR X", "2 DATA", "3 DATE 1900", "1 GEDC", "2 VERS 5.5.1", "0 @I1@ INDI", "0 TRLR"]);
+
+        Assert.DoesNotContain("2 DATA", written);
+    }
+
+    /// <summary>
+    /// A payload that 7.0 doesn't allow where it is, whichever version the file is, isn't passed on.
+    /// </summary>
+    /// <param name="recordLines">The records, lines separated by a bar.</param>
+    /// <param name="expected">The structure in the 7.0 file, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("0 @O1@ OBJE|1 FILE a.pdf|2 FORM /", "1 FILE a.pdf|2 FORM application/octet-stream")]
+    [InlineData("0 @O1@ OBJE|1 FILE a.pdf|2 FORM image/", "1 FILE a.pdf|2 FORM application/x-image")]
+    [InlineData("0 @O1@ OBJE|1 FILE a.txt|2 FORM text/plain; charset=utf-8", "1 FILE a.txt|2 FORM text/plain; charset=utf-8")]
+    [InlineData("0 @O1@ OBJE|1 FILE a.jpg|2 FORM image/jpeg|2 TRAN|3 FORM image/jpeg", "1 FILE a.jpg|2 FORM image/jpeg|2 _TRAN|3 FORM image/jpeg")]
+    [InlineData("0 @I1@ INDI|1 NOTE a|2 MIME x", "1 NOTE a|2 _MIME x")]
+    [InlineData("0 @I1@ INDI|1 NOTE a|2 MIME text/html", "1 NOTE a|2 MIME text/html")]
+    public void Payload_7_0_does_not_allow_is_not_passed_on(string recordLines, string expected)
+    {
+        var written = Gedcom7Output.FromGedcom7(files, [], recordLines.Split('|'));
+
+        Assert.Equal(expected.Split('|'), Gedcom7Output.Structure(written, expected.Split('|')[0]));
+    }
+
+    /// <summary>
+    /// What a 7.0 file's header has that the library has no property for comes back too.
+    /// </summary>
+    /// <param name="headerLines">The lines of the header, separated by a bar.</param>
+    /// <param name="expected">The structure in the 7.0 file, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("1 SCHMA|2 TAG _X http://x|2 _Y a|3 _Z b", "1 SCHMA|2 TAG _X http://x|2 _Y a|3 _Z b")]
+    [InlineData("1 SCHMA|2 _Y a", "1 SCHMA|2 _Y a")]
+    [InlineData("1 SCHMA|2 TAG 30 FEB", "1 SCHMA|2 _TAG 30 FEB")]
+    [InlineData("1 SCHMA|2 TAG _X", "1 SCHMA|2 _TAG _X")]
+    [InlineData("1 SOUR A|2 DATA b|3 DATE 1 JAN 2000|4 TIME 1:02", "2 DATA b|3 DATE 1 JAN 2000|4 TIME 1:02")]
+    [InlineData("1 SOUR A|2 DATA b|3 DATE 1 JAN 2000|4 _X c", "2 DATA b|3 DATE 1 JAN 2000|4 _X c")]
+    public void Line_of_a_7_0_header_comes_back_where_it_was(string headerLines, string expected)
+    {
+        var path = files.Write(Gedcom7SpecTests.Gedcom7Files.WithHeader(headerLines.Split('|'), ["0 @I1@ INDI"]));
+        var database = GedcomRecordReader.CreateReader(path).Database;
+
+        var written = Gedcom7Output.FromDatabase(files, database);
+
+        Assert.Equal(expected.Split('|'), Gedcom7Output.Structure(written, expected.Split('|')[0]));
+    }
+
+    /// <summary>
+    /// 7.0 has one husband, one wife and one family of an adoption, so a pointer to nothing beside a real one is reported.
+    /// </summary>
+    /// <param name="recordLines">The records, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("0 @F1@ FAM|1 HUSB @VOID@|1 HUSB @I1@|1 WIFE @I2@|0 @I1@ INDI|0 @I2@ INDI")]
+    [InlineData("0 @F1@ FAM|1 HUSB @I1@|1 HUSB @VOID@|0 @I1@ INDI")]
+    [InlineData("0 @F1@ FAM|1 WIFE @VOID@|1 WIFE @VOID@")]
+    public void Pointer_to_nothing_beside_another_is_reported(string recordLines)
+    {
+        var path = files.Write(Gedcom7SpecTests.Gedcom7Files.Gedcom7(recordLines.Split('|')));
+
+        var warnings = GedcomRecordReader.CreateReader(path).Warnings;
+
+        Assert.Equal(GedcomReaderWarningCode.UnknownTagKept, warnings.Single().Code);
+    }
+
+    /// <summary>
+    /// 5.5.1 has no pointer to nothing, so one in a record of a program's own is left out of it, with the lines under it.
+    /// </summary>
+    /// <param name="recordLines">The records, lines separated by a bar.</param>
+    /// <param name="expected">The record in the 5.5.1 file, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("0 @L1@ _LOC Paris|1 _LAT @VOID@|2 _Q a|1 NAME b", "0 @L1@ _LOC Paris|1 NAME b")]
+    [InlineData("0 @L1@ _LOC @VOID@|1 NAME b", "0 @L1@ _LOC|1 NAME b")]
+    [InlineData("0 @L1@ _PLACE @VOID@|1 _X a", "0 @L1@ _PLACE|1 _X a")]
+    public void Pointer_to_nothing_is_left_out_of_5_5_1(string recordLines, string expected)
+    {
+        var path = files.Write(Gedcom7SpecTests.Gedcom7Files.Gedcom7(recordLines.Split('|')));
+        var database = GedcomRecordReader.CreateReader(path, replaceXRefs: false).Database;
+
+        var written = Gedcom7SpecTests.Gedcom7Files.WriteGedcom551(files, database);
 
         Assert.Equal(expected.Split('|'), Gedcom7Output.Structure(written, expected.Split('|')[0]));
     }

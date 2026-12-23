@@ -163,7 +163,7 @@ internal static class Gedcom7RequiredStructures
     private static void DateStatuses(Gedcom7Node ordinance, bool isReadFromGedcom7)
     {
         var date = ordinance.Children.Find(child => child.Tag == "DATE");
-        var isDateExact = Gedcom7Migration.HasExactDate(ordinance, isReadFromGedcom7);
+        var exactDate = Gedcom7Migration.ExactDate(ordinance, isReadFromGedcom7);
 
         for (var i = 0; i < ordinance.Children.Count; i++)
         {
@@ -178,14 +178,14 @@ internal static class Gedcom7RequiredStructures
 
             if (ownDate != null)
             {
-                if (!Gedcom7Migration.HasExactDate(status, isReadFromGedcom7))
+                if (Gedcom7Migration.ExactDate(status, isReadFromGedcom7) == null)
                 {
                     ordinance.Children[i] = StatusNote(status, ownDate);
                 }
             }
-            else if (isDateExact)
+            else if (exactDate != null)
             {
-                var statusDate = new Gedcom7Node("DATE", date.Payload);
+                var statusDate = new Gedcom7Node("DATE", exactDate);
                 statusDate.Children.AddRange(date.Children.Where(child => child.Tag == "TIME").Select(time => new Gedcom7Node("TIME", time.Payload)));
                 status.Children.Add(statusDate);
             }

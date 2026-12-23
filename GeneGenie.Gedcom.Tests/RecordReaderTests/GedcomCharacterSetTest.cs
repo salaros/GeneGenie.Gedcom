@@ -36,6 +36,10 @@ public sealed class GedcomCharacterSetTest : IDisposable
     [InlineData("ANSI", "windows-1252", "José")]
     [InlineData("ASCII", Utf8, "José")]
     [InlineData("UNICODE", Utf8, "José")]
+    [InlineData("WINDOWS-1252", Utf8, "José")]
+    [InlineData("ISO-8859-1", Utf8, "José")]
+    [InlineData("ANSI", Utf8, "José")]
+    [InlineData("UNICODE", "utf-16", "a\uFFFDb")]
     public void Named_character_set_is_read(string charValue, string encoding, string name)
     {
         var reader = Read(charValue, encoding, name);
@@ -60,6 +64,67 @@ public sealed class GedcomCharacterSetTest : IDisposable
         var warning = reader.Warnings.Single();
 
         Assert.Equal(("José", 5, true), (reader.Database.Repositories.Single().Name, warning.LineNumber, warning.Message.Contains(charValue)));
+    }
+
+    /// <summary>
+    /// A name in the wrong case is still a character set the library knows.
+    /// </summary>
+    [Fact]
+    public void Character_set_in_lower_case_is_known()
+    {
+        var reader = Read("utf-8", "windows-1252", "José");
+
+        var message = reader.Warnings.Single().Message;
+
+        Assert.StartsWith("Some of the file's text isn't in UTF-8", message);
+    }
+
+    /// <summary>
+    /// GEDCOM 7.0 is always UTF-8 and has no CHAR.
+    /// </summary>
+    /// <param name="charValue">The CHAR a program wrote anyway.</param>
+    [Theory]
+    [InlineData("WINDOWS-1251")]
+    [InlineData("ANSEL")]
+    [InlineData("ANSI")]
+    public void Gedcom_7_0_file_is_read_as_utf_8(string charValue)
+    {
+        var path = files.Write(Gedcom7SpecTests.Gedcom7Files.WithHeader([$"1 CHAR {charValue}"], ["0 @R1@ REPO", "1 NAME José"]));
+
+        var database = GedcomRecordReader.CreateReader(path).Database;
+
+        Assert.Equal("José", database.Repositories.Single().Name);
+    }
+
+    /// <summary>
+    /// What a reader found in one file says nothing of the next one it reads.
+    /// </summary>
+    [Fact]
+    public void Second_file_a_reader_reads_gets_no_warnings_of_the_first()
+    {
+        var firstPath = files.NewPath();
+        File.WriteAllBytes(firstPath, Encoding.Latin1.GetBytes(string.Join('\n', TempGedcomFiles.Gedcom("ANSEL", "0 @R1@ REPO", "1 NAME a\u00FCb"))));
+        var reader = GedcomRecordReader.CreateReader(firstPath);
+
+        reader.ReadGedcom(files.Write(TempGedcomFiles.Gedcom("ANSEL", "0 @R1@ REPO", "1 NAME ab")));
+
+        Assert.Empty(reader.Warnings);
+    }
+
+    /// <summary>
+    /// A database stays as it was read when its reader reads another file.
+    /// </summary>
+    [Fact]
+    public void Second_file_a_reader_reads_leaves_the_first_database_alone()
+    {
+        var reader = GedcomRecordReader.CreateReader(files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", "1 SEX M", "1 SEX F")), replaceXRefs: false);
+        var firstDatabase = reader.Database;
+        firstDatabase.Individuals.Single().Sex = GedcomSex.Female;
+        reader.ReadGedcom(files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI")));
+
+        var written = Gedcom7SpecTests.Gedcom7Files.WriteGedcom551(files, firstDatabase);
+
+        Assert.Single(written, line => line == "1 SEX F");
     }
 
     /// <summary>

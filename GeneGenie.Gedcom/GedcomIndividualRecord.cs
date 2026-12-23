@@ -215,19 +215,13 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                     GedcomFamilyRecord fam = Database[link.Family] as GedcomFamilyRecord;
                     if (fam != null)
                     {
-                        if ((fam.Husband == XRefID && string.IsNullOrEmpty(fam.Wife)) ||
-                            (fam.Wife == XRefID && string.IsNullOrEmpty(fam.Husband)))
+                        // The reader does it itself once the whole file is read.
+                        var isHusband = fam.Husband == XRefID && string.IsNullOrEmpty(fam.Wife);
+                        var isWife = fam.Wife == XRefID && string.IsNullOrEmpty(fam.Husband);
+
+                        if (Database?.Loading != true && ((isHusband && value != GedcomSex.Male) || (isWife && value == GedcomSex.Male)))
                         {
-                            if (value == GedcomSex.Male)
-                            {
-                                fam.Husband = XRefID;
-                                fam.Wife = null;
-                            }
-                            else
-                            {
-                                fam.Wife = XRefID;
-                                fam.Husband = null;
-                            }
+                            fam.MoveLonePartner(isHusband: value == GedcomSex.Male);
                         }
                     }
                     else
@@ -814,15 +808,15 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                     {
                         famRec.Husband = null;
                     }
-                    else
+                    else if (famRec.Wife == XrefId)
                     {
                         famRec.Wife = null;
                     }
 
+                    famRec.RemovePartnerLines(XrefId);
+
                     // does the family have anyone left?
-                    if (string.IsNullOrEmpty(famRec.Husband) &&
-                        string.IsNullOrEmpty(famRec.Wife) &&
-                        famRec.Children.Count == 0)
+                    if (famRec.HasNobody)
                     {
                         // no, remove it
                         famRec.Delete();
@@ -840,9 +834,7 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                     famRec.Children.Remove(XrefId);
 
                     // does the family have anyone left?
-                    if (string.IsNullOrEmpty(famRec.Husband) &&
-                        string.IsNullOrEmpty(famRec.Wife) &&
-                        famRec.Children.Count == 0)
+                    if (famRec.HasNobody)
                     {
                         // no, remove it
                         famRec.Delete();
@@ -1485,7 +1477,11 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                 _ => null,
             };
 
-            if (pedigree != null)
+            // One that only an event's FAMC gives is there already in a 7.0 file that is written again.
+            var isInEventOnly = link.Pedigree == link.PedigreeOfEvent && Database?.IsReadFromGedcom7 == true
+                && tw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+
+            if (pedigree != null && !isInEventOnly)
             {
                 tw.Write(Environment.NewLine);
                 tw.Write((Level + 2).ToString());
@@ -1592,7 +1588,7 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                 tw.Write("@");
 
                 // Each alias's kept lines are named by the alias, so they stay with it when others are removed.
-                OutputGedcom7LinesUnder(tw, $"ALIA {aliaValue}", aliaValue, Level + 2);
+                OutputGedcom7LinesUnder(tw, RepeatedValueName("ALIA", alia, position), aliaValue, Level + 2);
             }
         }
 
@@ -1691,11 +1687,14 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
     // 7.0's FAMC and FAMS allow. Left out, the note would be written as a record nothing points to.
     private static void OutputLinkNotes(TextWriter tw, GedcomFamilyLink link, int level)
     {
-        foreach (var noteId in link.Notes)
+        foreach (var (position, noteId) in link.Notes.Index())
         {
+            link.OutputVoidPointersAt(tw, "NOTE", position, level);
             tw.Write(Environment.NewLine);
             tw.Write($"{level} NOTE @{noteId}@");
         }
+
+        link.OutputVoidPointersAfter(tw, "NOTE", link.Notes.Count, level);
     }
 
     private int CompareNotes(GedcomIndividualRecord individual)

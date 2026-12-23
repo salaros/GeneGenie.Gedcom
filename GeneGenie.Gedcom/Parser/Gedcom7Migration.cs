@@ -69,6 +69,8 @@ internal static partial class Gedcom7Migration
     {
         // A multimedia record needs a FILE {1:M} with a file path (cardinalities.tsv, payloads.tsv), which can't be made
         // up, so one without is left out, and the pointers to it become void as those to any missing record do.
+        var recordTags = Gedcom7Grammar.RecordTags(records);
+
         foreach (var multimedia in records.Where(record => record.Tag == "OBJE"))
         {
             multimedia.Children.RemoveAll(child => child.Tag == "FILE" && string.IsNullOrWhiteSpace(child.Payload));
@@ -115,13 +117,16 @@ internal static partial class Gedcom7Migration
 
             if (record.Tag == "FAM")
             {
-                MigratePartners(record);
+                MigratePartners(record, recordTags);
             }
 
-            Gedcom7Grammar.SetAsideMisfits(record);
+            Gedcom7Grammar.SetAsideMisfits(record, recordTags, isReadFromGedcom7);
             MigrateCivilMarriages(record);
             Gedcom7RequiredStructures.AddToRecord(record);
             MigrateSubstructures(record, sourceSystem, isReadFromGedcom7);
+
+            // What couldn't be migrated, such as a TIME of noon, may have been all that a structure had.
+            RemoveEmptyStructures(record);
         }
     }
 
@@ -159,6 +164,8 @@ internal static partial class Gedcom7Migration
                 MigrateDate(date, isExact: true, isReadFromGedcom7);
             }
         }
+
+        RemoveEmptyStructures(header);
     }
 
     // HEAD.PLAC has no payload in 7.0 but needs a FORM (payloads.tsv, cardinalities.tsv), so a value becomes the FORM when
@@ -176,19 +183,25 @@ internal static partial class Gedcom7Migration
     }
 
     // 5.5.1 programs write two men or two women as two HUSB or two WIFE lines. FamilySearch's same-sex-marriage.ged has one
-    // of each for two men, so the second takes the place that is free. The same person twice is no couple.
-    private static void MigratePartners(Gedcom7Node family)
+    // of each for two men, so the second takes the place that is free. The same person twice is no couple, and neither is a
+    // person with nobody or with a record of another kind.
+    private static void MigratePartners(Gedcom7Node family, IReadOnlyDictionary<string, string> recordTags)
     {
         foreach (var (tag, other) in new[] { ("HUSB", "WIFE"), ("WIFE", "HUSB") })
         {
-            var partners = family.Children.Where(child => child.Tag == tag && child.HoldsPointer).ToList();
+            var partners = family.Children.Where(child => child.Tag == tag && IsPerson(child)).ToList();
 
             var second = partners.Find(partner => partner.Payload != partners[0].Payload);
 
-            if (second != null && !family.Children.Exists(child => child.Tag == other && child.HoldsPointer))
+            if (second != null && !family.Children.Exists(child => child.Tag == other && (IsPerson(child) || Gedcom7Node.IsVoid(child))))
             {
                 second.Tag = other;
             }
+        }
+
+        bool IsPerson(Gedcom7Node partner)
+        {
+            return partner.HoldsPointer && recordTags.GetValueOrDefault(partner.Payload) == "INDI";
         }
     }
 
@@ -566,6 +579,10 @@ internal static partial class Gedcom7Migration
     // doesn't map is then under the translation as an extension structure, as a TRAN has no NOTE or PHRASE.
     private static void MigrateVariations(Gedcom7Node node)
     {
+        // A name has at least one character (grammar.abnf, PersonalName), so a variation without any isn't one. The library
+        // keeps nothing under it but its TYPE.
+        node.Children.RemoveAll(child => node.Tag == "NAME" && child.Tag is "ROMN" or "FONE" && child.Payload.Trim().Length == 0);
+
         var romanised = node.Children.FindAll(child => child.Tag == "ROMN");
         var phonetic = node.Children.FindAll(child => child.Tag == "FONE");
 
@@ -575,6 +592,7 @@ internal static partial class Gedcom7Migration
         }
 
         node.Children.RemoveAll(child => child.Tag is "ROMN" or "FONE");
+
         node.Children.AddRange(romanised.Select(variation => Translation(variation, RomanisedLanguages, "und-Latn")));
         node.Children.AddRange(phonetic.Select(variation => Translation(variation, PhoneticLanguages, "und")));
     }
@@ -740,20 +758,33 @@ internal static partial class Gedcom7Migration
         {
             date.AddPhrase(phrase);
         }
+        else if (isExact && (interpreted.Success || DualYear().IsMatch(text)) && !string.IsNullOrEmpty(phrase))
+        {
+            // 7.0 has no PHRASE here, but what the exact date doesn't say can't be had from anywhere else.
+            date.Children.Add(new Gedcom7Node(GedcomCustomTag.ExtensionTag("PHRASE"), phrase));
+        }
     }
 
     /// <summary>
-    /// Tells whether a structure's DATE, as it was read, can be written as an exact date (DATE-exact).
+    /// Gets a structure's DATE, as it was read, as an exact date (DATE-exact).
     /// </summary>
     /// <param name="node">The structure, such as a change date or an LDS ordinance.</param>
     /// <param name="isReadFromGedcom7">Whether the date is from a 7.0 file, which keeps a day its month doesn't have.</param>
-    /// <returns><c>true</c> when the structure has a DATE that is a day, month and year in the Gregorian calendar.</returns>
-    internal static bool HasExactDate(Gedcom7Node node, bool isReadFromGedcom7)
+    /// <returns>The day, month and year in the Gregorian calendar, or null when the structure has no such DATE.</returns>
+    internal static string ExactDate(Gedcom7Node node, bool isReadFromGedcom7)
     {
-        var date = node.Children.Find(child => child.Tag == "DATE");
-        return date != null
-            && Gedcom7Dates.TryConvert(CalendarKeywords(LaterOfDualYears(date.Payload.Trim())), out var converted, out _, isReadFromGedcom7)
-            && Gedcom7Dates.IsExact(converted);
+        var text = node.Children.Find(child => child.Tag == "DATE")?.Payload.Trim() ?? string.Empty;
+        var interpreted = InterpretedDate().Match(text);
+        text = interpreted.Success ? interpreted.Groups["calendar"].Value + interpreted.Groups["date"].Value : text;
+
+        return Gedcom7Dates.TryConvert(CalendarKeywords(LaterOfDualYears(text)), out var converted, out _, isReadFromGedcom7) && Gedcom7Dates.IsExact(converted)
+            ? Gedcom7Dates.WithoutGregorianCalendar(converted)
+            : null;
+    }
+
+    private static bool HasExactDate(Gedcom7Node node, bool isReadFromGedcom7)
+    {
+        return ExactDate(node, isReadFromGedcom7) != null;
     }
 
     // A 5.5.1 BET date is written earliest first, as migrate.md (Date Ranges) says 7.0 needs.

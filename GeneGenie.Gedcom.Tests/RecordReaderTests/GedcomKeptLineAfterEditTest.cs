@@ -30,6 +30,21 @@ public sealed class GedcomKeptLineAfterEditTest : IDisposable
     };
 
     /// <summary>
+    /// Gets a change to a family with a second HUSB, and the family written to 5.5.1 and to 7.0.
+    /// </summary>
+    public static TheoryData<Action<GedcomDatabase>, string, string> PartnerEdits => new()
+    {
+        { database => Person(database, "I2").Delete(), "1 CHIL @I4@|1 HUSB @I3@", "1 CHIL @I4@|1 HUSB @I3@" },
+        { database => Family(database).RemoveHusband(Person(database, "I2")), "1 CHIL @I4@|1 HUSB @I3@", "1 CHIL @I4@|1 HUSB @I3@" },
+        { database => Family(database).ChangeHusband(Person(database, "I5")), "1 HUSB @I5@|1 CHIL @I4@|1 HUSB @I3@", "1 HUSB @I5@|1 CHIL @I4@|1 WIFE @I3@" },
+        { database => Family(database).Husband = "I3", "1 HUSB @I3@|1 CHIL @I4@", "1 HUSB @I3@|1 CHIL @I4@" },
+        { database => Family(database).Wife = "I3", "1 HUSB @I2@|1 WIFE @I3@|1 CHIL @I4@", "1 HUSB @I2@|1 WIFE @I3@|1 CHIL @I4@" },
+        { database => Person(database, "I3").Delete(), "1 HUSB @I2@|1 CHIL @I4@", "1 HUSB @I2@|1 CHIL @I4@" },
+        { database => Family(database).RemoveHusband(Person(database, "I3")), "1 HUSB @I2@|1 CHIL @I4@", "1 HUSB @I2@|1 CHIL @I4@" },
+        { _ => { }, "1 HUSB @I2@|1 CHIL @I4@|1 HUSB @I3@", "1 HUSB @I2@|1 CHIL @I4@|1 WIFE @I3@" },
+    };
+
+    /// <summary>
     /// Gets a 7.0 family or person with a pointer to nothing, what is set in its place, and the lines written.
     /// </summary>
     public static TheoryData<string, Action<GedcomDatabase>, string> VoidPointerEdits => new()
@@ -68,6 +83,40 @@ public sealed class GedcomKeptLineAfterEditTest : IDisposable
     }
 
     /// <summary>
+    /// The second HUSB is another person, who stays in the family until that person is removed or given a place of their own.
+    /// </summary>
+    /// <param name="edit">What is changed.</param>
+    /// <param name="expected">The lines under the family, separated by a bar.</param>
+    /// <param name="expectedInGedcom7">The lines in a 7.0 file.</param>
+    [Theory]
+    [MemberData(nameof(PartnerEdits), DisableDiscoveryEnumeration = true)]
+    public void Second_husband_stays_when_the_first_is_changed(Action<GedcomDatabase> edit, string expected, string expectedInGedcom7)
+    {
+        string[] records = ["0 @F1@ FAM", "1 HUSB @I2@", "1 HUSB @I3@", "1 CHIL @I4@", "0 @I2@ INDI", "1 FAMS @F1@", "0 @I3@ INDI", "1 FAMS @F1@", "0 @I4@ INDI", "0 @I5@ INDI"];
+        var database = Read(TempGedcomFiles.Gedcom("UTF-8", records));
+        edit(database);
+
+        var written = Lines(Gedcom7SpecTests.Gedcom7Files.WriteGedcom551(files, database), records[0]);
+        var writtenAsGedcom7 = Lines(Gedcom7Output.FromDatabase(files, database), records[0]);
+
+        Assert.Equal((expected, expectedInGedcom7), (written, writtenAsGedcom7));
+    }
+
+    /// <summary>
+    /// Deleting a person who is in a family only as its second HUSB leaves its wife.
+    /// </summary>
+    [Fact]
+    public void Deleting_a_second_husband_leaves_the_wife()
+    {
+        string[] records = ["0 @F1@ FAM", "1 HUSB @I1@", "1 WIFE @I2@", "1 HUSB @I3@", "0 @I1@ INDI", "0 @I2@ INDI", "0 @I3@ INDI", "1 FAMS @F1@"];
+        var database = Read(TempGedcomFiles.Gedcom("UTF-8", records));
+
+        Person(database, "I3").Delete();
+
+        Assert.Equal(("I1", "I2"), (Family(database).Husband, Family(database).Wife));
+    }
+
+    /// <summary>
     /// A pointer set in code takes the place of the pointer to nothing that a 7.0 file had there, which stays until then.
     /// </summary>
     /// <param name="recordLines">The records, lines separated by a bar.</param>
@@ -101,6 +150,20 @@ public sealed class GedcomKeptLineAfterEditTest : IDisposable
     }
 
     /// <summary>
+    /// The same pedigree with both parents is written for each, as no PEDI was read or set that would say it.
+    /// </summary>
+    [Fact]
+    public void Same_pedigree_with_the_other_parent_is_written()
+    {
+        var database = Read(TempGedcomFiles.Gedcom("UTF-8", "0 @F1@ FAM", "1 CHIL @I1@", "2 _FREL Adopted", "0 @I1@ INDI", "1 FAMC @F1@"));
+        Person(database).ChildIn[0].MotherPedigree = PedigreeLinkageType.Adopted;
+
+        var written = Lines(Gedcom7SpecTests.Gedcom7Files.WriteGedcom551(files, database), "0 @F1@ FAM");
+
+        Assert.Equal("1 CHIL @I1@|2 _FREL Adopted|2 _MREL Adopted", written);
+    }
+
+    /// <summary>
     /// The library's own 7.0 file says which multimedia file comes first and which parent adopted a child, and the reader
     /// reads both back.
     /// </summary>
@@ -118,6 +181,11 @@ public sealed class GedcomKeptLineAfterEditTest : IDisposable
     private static GedcomIndividualRecord Person(GedcomDatabase database)
     {
         return database.Individuals.Single();
+    }
+
+    private static GedcomIndividualRecord Person(GedcomDatabase database, string id)
+    {
+        return (GedcomIndividualRecord)database[id];
     }
 
     private static GedcomFamilyRecord Family(GedcomDatabase database)

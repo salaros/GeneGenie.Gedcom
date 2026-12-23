@@ -139,12 +139,12 @@ public class Gedcom7RecordWriter : GedcomFileWriter
     }
 
     // HEAD.SCHMA, with every tag definition read from a 7.0 file's SCHMA. 7.0 lets a schema define a tag the file
-    // doesn't use, and a definition can matter to a reader even then, so none is left out.
+    // doesn't use, and a definition can matter to a reader even then, so none is left out. Nor is an extension structure.
     private static Gedcom7Node Schema(Gedcom7Node header)
     {
         var definitions = header.Children.Where(child => child.Tag == "SCHMA")
             .SelectMany(readSchema => readSchema.Children)
-            .Where(definition => definition.Tag == "TAG");
+            .Where(definition => definition.Tag == "TAG" || definition.Tag.StartsWith('_'));
 
         var schema = new Gedcom7Node("SCHMA", string.Empty);
         schema.Children.AddRange(definitions);

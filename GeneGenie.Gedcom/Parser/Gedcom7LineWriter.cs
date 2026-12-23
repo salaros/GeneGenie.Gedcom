@@ -119,7 +119,7 @@ internal sealed class Gedcom7LineWriter(Stream stream) : IDisposable
     {
         var xref = node.Xref.Length > 0 ? $"@{node.Xref}@ " : string.Empty;
         var payload = WithoutBannedCharacters(node.Payload);
-        var isPointer = level > 0 && node.HoldsPointer && IsPointerStructure(parentTag, node.Tag);
+        var isPointer = (level > 0 || node.Tag.StartsWith('_')) && node.HoldsPointer && IsPointerStructure(parentTag, node.Tag);
 
         if (payload.StartsWith('@') && !isPointer)
         {

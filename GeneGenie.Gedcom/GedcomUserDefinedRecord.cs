@@ -48,7 +48,14 @@ public class GedcomUserDefinedRecord : GedcomRecord
     public string Tag { get; set; }
 
     /// <summary>
-    /// Gets or sets the value on the record's own line, if it has one.
+    /// Gets or sets a value indicating whether <see cref="Value"/> is a pointer to another record, written as @XREF@ in
+    /// the file.
+    /// </summary>
+    public bool IsPointer { get; set; }
+
+    /// <summary>
+    /// Gets or sets the value on the record's own line, or the XRefID it points to when <see cref="IsPointer"/> is set.
+    /// Empty when the line has no value.
     /// </summary>
     public string Value { get; set; } = string.Empty;
 
@@ -68,7 +75,15 @@ public class GedcomUserDefinedRecord : GedcomRecord
         var needsExtensionTag = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } && Tag != "SNOTE";
         sw.Write(needsExtensionTag ? GedcomCustomTag.ExtensionTag(Tag) : Tag);
 
-        if (!string.IsNullOrEmpty(Value))
+        if (IsPointer)
+        {
+            // 5.5.1 has no pointer to nothing.
+            if (Value != Parser.GedcomParser.VoidXref || !IsGedcom7DataForGedcom551(sw))
+            {
+                sw.Write($" @{Value}@");
+            }
+        }
+        else if (!string.IsNullOrEmpty(Value))
         {
             sw.Write(" ");
             sw.Write(Value.Replace("@", "@@"));
@@ -94,7 +109,8 @@ public class GedcomUserDefinedRecord : GedcomRecord
         }
 
         return Tag == record.Tag
-            && Value == record.Value
+            && IsPointer == record.IsPointer
+            && (IsPointer || Value == record.Value)
             && Children.Count == record.Children.Count
             && Children.Zip(record.Children).All(pair => pair.First.HasSameContent(pair.Second));
     }

@@ -92,6 +92,12 @@ public class GedcomFamilyLink : GedcomRecord, IComparable<GedcomFamilyLink>, ICo
     internal (PedigreeLinkageType Both, PedigreeLinkageType Father, PedigreeLinkageType Mother) ParentPedigrees => (pedigree, fatherPedigree, motherPedigree);
 
     /// <summary>
+    /// Gets or sets the pedigree the reader took from the child's birth or adoption in the family, as the file has none on
+    /// the link itself.
+    /// </summary>
+    internal PedigreeLinkageType? PedigreeOfEvent { get; set; }
+
+    /// <summary>
     /// Gets or sets the pedigree.
     /// </summary>
     /// <value>

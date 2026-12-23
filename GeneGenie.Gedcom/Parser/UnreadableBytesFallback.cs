@@ -1,4 +1,4 @@
-// <copyright file="Windows1252Fallback.cs" company="GeneGenie.com">
+// <copyright file="UnreadableBytesFallback.cs" company="GeneGenie.com">
 // Copyright (c) GeneGenie.com. All Rights Reserved.
 // Licensed under the GNU Affero General Public License v3.0. See LICENSE in the project root for license information.
 // </copyright>
@@ -6,10 +6,12 @@
 namespace GeneGenie.Gedcom.Parser;
 
 /// <summary>
-/// Reads the bytes in a UTF-8 file that aren't UTF-8 as Windows-1252, which some programs write while the header says
-/// UTF-8 or ASCII, or names a character set the library doesn't know. .NET would replace each with a question mark, and its letter would be lost.
+/// Notes that a file has bytes its character set doesn't define, which a character in the text can't tell, as the file may
+/// have U+FFFD of its own. In a UTF-8 file it reads them as Windows-1252, which some programs write while the header says
+/// UTF-8 or ASCII, or names a character set the library doesn't know. .NET would replace each, and its letter would be lost.
 /// </summary>
-internal sealed class Windows1252Fallback : DecoderFallback
+/// <param name="encoding">The file's character set.</param>
+internal sealed class UnreadableBytesFallback(Encoding encoding) : DecoderFallback
 {
     /// <inheritdoc/>
     public override int MaxCharCount => 4;
@@ -20,21 +22,21 @@ internal sealed class Windows1252Fallback : DecoderFallback
     public bool IsUsed { get; private set; }
 
     /// <summary>
-    /// Creates an encoding that reads UTF-8 with this fallback.
+    /// Creates the file's character set with this fallback.
     /// </summary>
     /// <returns>The encoding.</returns>
     public Encoding CreateEncoding()
     {
-        return Encoding.GetEncoding(Encoding.UTF8.CodePage, EncoderFallback.ReplacementFallback, this);
+        return Encoding.GetEncoding(encoding.CodePage, EncoderFallback.ReplacementFallback, this);
     }
 
     /// <inheritdoc/>
     public override DecoderFallbackBuffer CreateFallbackBuffer()
     {
-        return new Buffer(this);
+        return new Buffer(this, encoding.CodePage == Encoding.UTF8.CodePage);
     }
 
-    private sealed class Buffer(Windows1252Fallback fallback) : DecoderFallbackBuffer
+    private sealed class Buffer(UnreadableBytesFallback fallback, bool isUtf8) : DecoderFallbackBuffer
     {
         private string text = string.Empty;
         private int position;
@@ -44,7 +46,7 @@ internal sealed class Windows1252Fallback : DecoderFallback
         public override bool Fallback(byte[] bytesUnknown, int index)
         {
             fallback.IsUsed = true;
-            text = Encoding.GetEncoding(1252).GetString(bytesUnknown);
+            text = isUtf8 ? Encoding.GetEncoding(1252).GetString(bytesUnknown) : "\uFFFD";
             position = 0;
             return text.Length > 0;
         }

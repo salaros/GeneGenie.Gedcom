@@ -217,16 +217,14 @@ public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRec
 
         string levelPlusOne = (Level + 1).ToString();
 
-        string name = Name;
-        if (string.IsNullOrEmpty(name))
+        // A NAME that couldn't be read, such as a pointer, is written with the other lines kept as read.
+        if (!string.IsNullOrEmpty(Name) || !CustomTags.Exists(line => line.Tag == "NAME"))
         {
-            name = "Unknown";
+            sw.Write(Environment.NewLine);
+            sw.Write(levelPlusOne);
+            sw.Write(" NAME ");
+            sw.Write(Util.LineText(string.IsNullOrEmpty(Name) ? "Unknown" : Name, Level + 1));
         }
-
-        sw.Write(Environment.NewLine);
-        sw.Write(levelPlusOne);
-        sw.Write(" NAME ");
-        sw.Write(Util.LineText(name, Level + 1));
 
         if (Address != null)
         {

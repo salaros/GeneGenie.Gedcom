@@ -152,14 +152,19 @@ public class GedcomCustomTag
             return;
         }
 
-        var isExternalId = isForGedcom7Writer && RecordNumberSystemId != null && !IsPointer && !string.IsNullOrWhiteSpace(Value);
+        var isExternalId = isForGedcom7Writer && RecordNumberSystemId != null && !string.IsNullOrWhiteSpace(Value);
 
         sw.Write(Environment.NewLine);
         sw.Write(level.ToString());
         sw.Write(" ");
         sw.Write(isExternalId ? "EXID" : isForGedcom7Writer && IsUnknownToGedcom7 ? ExtensionTag(Tag) : Tag);
 
-        if (IsPointer)
+        if (IsPointer && isExternalId)
+        {
+            // An EXID is text, whatever it looks like.
+            sw.Write($" @@{Value}@@");
+        }
+        else if (IsPointer)
         {
             sw.Write(" @");
             sw.Write(Value);

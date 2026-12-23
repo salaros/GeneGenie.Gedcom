@@ -1043,6 +1043,22 @@ public abstract class GedcomRecord
     }
 
     /// <summary>
+    /// Names, for <see cref="Gedcom7LinesUnder"/>, one of several values with the same tag, such as a family's children, by
+    /// the value, so its lines stay with it when others are removed. A value that is there twice has a name for each.
+    /// </summary>
+    /// <param name="tag">The values' tag, such as CHIL.</param>
+    /// <param name="values">The values, such as the children's ids.</param>
+    /// <param name="position">The value's position among them.</param>
+    /// <returns>The name.</returns>
+    internal static string RepeatedValueName(string tag, IReadOnlyList<string> values, int position)
+    {
+        var value = values[position];
+        var earlierCount = values.Take(position).Count(earlier => earlier == value);
+
+        return earlierCount == 0 ? $"{tag} {value}" : $"{tag} {value} {earlierCount + 1}";
+    }
+
+    /// <summary>
     /// Names, for <see cref="Gedcom7LinesUnder"/>, a GEDCOM 7.0 enumeration line whose value is an extension tag, such
     /// as <c>SEX _Q</c>, which 7.0 allows in every enumeration but the record's property has no value for. The whole
     /// line is kept with the property's value as read, so it is written in place of the property only while the
@@ -1104,7 +1120,10 @@ public abstract class GedcomRecord
     // Whether the value a kept line was read beside, such as the husband beside HUSB @VOID@, is the one the record still holds.
     private bool IsStillBesideValue(GedcomCustomTag customTag)
     {
-        return !customTag.IsReadBesideValue || Equals(Parser.GedcomLineRules.ValueOf(this, customTag.Tag), customTag.ValueReadBeside);
+        // A second husband is another person, who stays when the first is changed.
+        var isAnotherPartner = this is GedcomFamilyRecord && GedcomFamilyRecord.IsPartnerLine(customTag) && !Equals(customTag.Value, customTag.ValueReadBeside);
+
+        return !customTag.IsReadBesideValue || isAnotherPartner || Equals(Parser.GedcomLineRules.ValueOf(this, customTag.Tag), customTag.ValueReadBeside);
     }
 
     // Writes the custom tags with a tag whose position among the record's values with that tag passes the test.

@@ -87,6 +87,16 @@ internal sealed class Gedcom7Node(string tag, string payload)
         return payload.Length > 2 && payload[0] == '@' && payload[^1] == '@' && payload.IndexOf('@', 1) == payload.Length - 1 && payload[1] != '#';
     }
 
+    /// <summary>
+    /// Tells whether a structure is a pointer to nothing, <c>@VOID@</c>.
+    /// </summary>
+    /// <param name="node">The structure.</param>
+    /// <returns><c>true</c> if it is.</returns>
+    public static bool IsVoid(Gedcom7Node node)
+    {
+        return node.HoldsPointer && node.Payload == $"@{GedcomParser.VoidXref}@";
+    }
+
     private IEnumerable<Gedcom7Node> ChildrenWithout(string[] tags)
     {
         return Children.SelectMany(child => tags.Contains(child.Tag) ? child.ChildrenWithout(tags) : [child]);
