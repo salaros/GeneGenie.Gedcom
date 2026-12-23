@@ -248,6 +248,9 @@ public abstract class GedcomRecord
 
         set
         {
+            // A number set in code is one in the program that saves the file.
+            RecordNumberSystemId = null;
+
             if (value != automatedRecordId)
             {
                 automatedRecordId = value;
@@ -255,6 +258,12 @@ public abstract class GedcomRecord
             }
         }
     }
+
+    /// <summary>
+    /// Gets or sets the id of the program whose number <see cref="AutomatedRecordId"/> is. For a record that was read it
+    /// is the one that made the file, or empty when the file doesn't say. It is null for a number set in code.
+    /// </summary>
+    internal string RecordNumberSystemId { get; set; }
 
     /// <summary>
     /// Gets or sets when this record was last changed, or when a note written in place or a citation under it was, if
@@ -853,11 +862,20 @@ public abstract class GedcomRecord
                 levelPlusOne = (Level + 1).ToString();
             }
 
+            // 7.0 has no RIN. A number from a file that was read is written as 7.0 has it here, where the program that gave
+            // it is known, and the migration does the same with one from the program that saves.
+            var isMigrated = RecordNumberSystemId != null && !string.IsNullOrWhiteSpace(AutomatedRecordId) && sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
-            sw.Write(" RIN ");
-            var line = Util.LineText(AutomatedRecordId, Level + 1);
-            sw.Write(line);
+            sw.Write(isMigrated ? " EXID " : " RIN ");
+            sw.Write(Util.LineText(AutomatedRecordId, Level + 1));
+
+            if (isMigrated)
+            {
+                sw.Write(Environment.NewLine);
+                sw.Write($"{Level + 2} TYPE {Util.LineText(Parser.Gedcom7Migration.RecordNumberType(RecordNumberSystemId), Level + 2)}");
+            }
         }
 
         // GEDCOM 5.5.1 has no UID tag, so unique ids are written to it as _UID, which most programs read.

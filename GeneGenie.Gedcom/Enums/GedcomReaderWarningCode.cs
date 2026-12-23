@@ -65,4 +65,10 @@ public enum GedcomReaderWarningCode
     /// A line couldn't be parsed, such as one with an id longer than GEDCOM allows. The file fails to load.
     /// </summary>
     ParseError,
+
+    /// <summary>
+    /// A multimedia record (OBJE) names no file, or has a file with no name. GEDCOM 7.0 requires a file and its name,
+    /// so <see cref="Parser.Gedcom7RecordWriter"/> leaves the record or the file out. The 5.5.1 writer still writes it.
+    /// </summary>
+    MultimediaWithoutFile,
 }

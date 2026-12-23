@@ -150,6 +150,8 @@ public sealed class Gedcom7IndividualOrdinanceTest : IDisposable
     [InlineData("3 DATE summer|4 TIME 10:00|5 _T t|4 PHRASE ph|5 _P p", "2 NOTE Status: COMPLETED, summer 10:00 (ph)|3 _T t|3 _P p")]
     [InlineData("3 DATE ABT 1900|4 PHRASE a|5 CONT b", "2 NOTE Status: COMPLETED, ABT 1900 (a|3 CONT b)")]
     [InlineData("3 DATE|4 PHRASE ph", "2 NOTE Status: COMPLETED, ph")]
+    [InlineData("3 DATE ABT 1900|4 PHRASE|5 _P p", "2 NOTE Status: COMPLETED, ABT 1900|3 _P p")]
+    [InlineData("3 DATE ABT 1900|4 PHRASE   |5 _P p", "2 NOTE Status: COMPLETED, ABT 1900|3 _P p")]
     [InlineData("3 DATE|4 TIME 10:00", "2 NOTE Status: COMPLETED, 10:00")]
     public void Status_written_as_a_note_keeps_what_is_under_its_date(string statusLines, string expected)
     {

@@ -11,6 +11,8 @@ namespace GeneGenie.Gedcom.Parser;
 /// </summary>
 internal static partial class Gedcom7Migration
 {
+    private const string Terms = "https://gedcom.io/terms/v7/";
+
     // The GEDCOM 5.5.1 age words 7.0 removed, with the age the migration guide says each meant and a phrase
     // that keeps the word. For STILLBORN the guide asks for more: a BIRT with TYPE Stillborn and a DEAT.
     private static readonly Dictionary<string, (string Age, string Phrase)> AgeWords = new(StringComparer.OrdinalIgnoreCase)
@@ -45,17 +47,34 @@ internal static partial class Gedcom7Migration
     ];
 
     /// <summary>
+    /// Gives the TYPE of the EXID a RIN becomes, which names the program whose number it is (migrate.md, AFN, RFN, RIN).
+    /// </summary>
+    /// <param name="systemId">The program, as its HEAD.SOUR names it, or a blank text if it isn't known.</param>
+    /// <returns>The TYPE's URI.</returns>
+    public static string RecordNumberType(string systemId)
+    {
+        return string.IsNullOrWhiteSpace(systemId) ? Terms + "RIN" : $"{Terms}RIN#{UriFragment(systemId)}";
+    }
+
+    /// <summary>
     /// Migrates the records in place.
     /// </summary>
     /// <param name="records">The level 0 structures, header and trailer left out.</param>
-    /// <param name="sourceSystem">The 5.5.1 header's SOUR, the system whose record ids RIN holds.</param>
+    /// <param name="sourceSystem">The program whose record ids RIN holds, as its HEAD.SOUR names it.</param>
     /// <param name="isReadFromGedcom7">
     /// Whether the records were read from a 7.0 file, whose BET dates keep their order and whose name pieces keep their
     /// commas.
     /// </param>
     public static void Migrate(List<Gedcom7Node> records, string sourceSystem, bool isReadFromGedcom7)
     {
-        records.RemoveAll(record => record.Tag == "SUBN");
+        // A multimedia record needs a FILE {1:M} with a file path (cardinalities.tsv, payloads.tsv), which can't be made
+        // up, so one without is left out, and the pointers to it become void as those to any missing record do.
+        foreach (var multimedia in records.Where(record => record.Tag == "OBJE"))
+        {
+            multimedia.Children.RemoveAll(child => child.Tag == "FILE" && string.IsNullOrWhiteSpace(child.Payload));
+        }
+
+        records.RemoveAll(record => record.Tag == "SUBN" || (record.Tag == "OBJE" && !record.Children.Exists(child => child.Tag == "FILE")));
 
         foreach (var record in records)
         {
@@ -104,7 +123,7 @@ internal static partial class Gedcom7Migration
     /// note, which is SNOTE in 7.0, and the citations under a NOTE.
     /// </summary>
     /// <param name="header">The 5.5.1 header.</param>
-    /// <param name="sourceSystem">The header's SOUR, the program that made the file.</param>
+    /// <param name="sourceSystem">The program whose record ids RIN holds.</param>
     /// <param name="isReadFromGedcom7">Whether the header was read from a 7.0 file, whose dates are written as read.</param>
     public static void MigrateHeader(Gedcom7Node header, string sourceSystem, bool isReadFromGedcom7)
     {
@@ -522,12 +541,10 @@ internal static partial class Gedcom7Migration
 
     private static void MigrateIdentifier(Gedcom7Node node, string sourceSystem)
     {
-        const string Terms = "https://gedcom.io/terms/v7/";
         var type = node.Tag switch
         {
             "AFN" => Terms + "AFN",
-            "RIN" when sourceSystem.Length > 0 => $"{Terms}RIN#{UriFragment(sourceSystem)}",
-            "RIN" => Terms + "RIN",
+            "RIN" => RecordNumberType(sourceSystem),
             "RFN" => Terms + "RFN",
             _ => null,
         };

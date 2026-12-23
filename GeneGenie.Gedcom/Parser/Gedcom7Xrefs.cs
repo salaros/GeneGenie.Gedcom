@@ -63,31 +63,31 @@ internal static class Gedcom7Xrefs
     /// Such a pointer comes from a 5.5.1 file that points to a record it doesn't have, or from a pointer kept as read
     /// to a record deleted in code since. An extension structure's pointer is written as read, because what it points
     /// to is up to the extension: the official extensions.ged has <c>1 _IN @B1@</c>, a pointer to a relocated record
-    /// the file doesn't have.
+    /// the file doesn't have. One to a record the migration left out is void, as it pointed to something until then.
     /// </summary>
     /// <param name="structures">The level 0 structures, header included.</param>
-    public static void VoidMissing(List<Gedcom7Node> structures)
+    /// <param name="removedIds">The ids of the records the migration left out.</param>
+    public static void VoidMissing(List<Gedcom7Node> structures, HashSet<string> removedIds)
     {
         var recordIds = structures.Select(structure => structure.Xref).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal);
 
         foreach (var structure in structures)
         {
-            VoidMissing(structure, string.Empty, recordIds);
+            VoidMissing(structure, string.Empty, recordIds, removedIds);
         }
     }
 
-    private static void VoidMissing(Gedcom7Node node, string parentTag, HashSet<string> recordIds)
+    private static void VoidMissing(Gedcom7Node node, string parentTag, HashSet<string> recordIds, HashSet<string> removedIds)
     {
-        var isStandard = !node.Tag.StartsWith('_');
-
-        if (isStandard && PointerId(node, parentTag) is { } pointer && pointer != GedcomParser.VoidXref && !recordIds.Contains(pointer))
+        if (PointerId(node, parentTag) is { } pointer && pointer != GedcomParser.VoidXref && !recordIds.Contains(pointer)
+            && (!node.Tag.StartsWith('_') || removedIds.Contains(pointer)))
         {
             node.Payload = $"@{GedcomParser.VoidXref}@";
         }
 
         foreach (var child in node.Children)
         {
-            VoidMissing(child, node.Tag, recordIds);
+            VoidMissing(child, node.Tag, recordIds, removedIds);
         }
     }
 

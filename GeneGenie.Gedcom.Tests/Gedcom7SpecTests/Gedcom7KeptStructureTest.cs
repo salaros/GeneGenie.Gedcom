@@ -158,9 +158,10 @@ public sealed class Gedcom7KeptStructureTest : IDisposable
     {
         var database = Read(lines);
 
-        var written = Gedcom7Files.WriteGedcom551(files, database);
+        // Without the header, whose TIME is that of saving the file.
+        var records = Gedcom7Files.WriteGedcom551(files, database).Skip(1).SkipWhile(line => !line.StartsWith('0'));
 
-        Assert.DoesNotContain(written, line => line.Split(' ')[1] == tag);
+        Assert.DoesNotContain(records, line => line.Split(' ')[1] == tag);
     }
 
     /// <summary>

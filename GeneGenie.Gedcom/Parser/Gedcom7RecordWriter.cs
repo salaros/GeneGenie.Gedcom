@@ -11,12 +11,37 @@ namespace GeneGenie.Gedcom.Parser;
 /// The database holds what a 5.5.1 file can hold, so on the way out the writer converts it the way the
 /// specification's guide to migrating from 5.5.1 (https://gedcom.io/migrate/) recommends.
 /// </summary>
-public static class Gedcom7RecordWriter
+public class Gedcom7RecordWriter : GedcomFileWriter
 {
     // The header's substructures that are written from the 5.5.1 header, in the order the specification lists them.
     // 7.0 has no FILE or CHAR, and HEAD.SOUR names the product as the 5.5.1 writer does. The header's note is a NOTE
     // written in place or an SNOTE pointer to a shared note.
-    private static readonly string[] HeaderTags = ["SOUR", "DEST", "SUBM", "COPR", "LANG", "PLAC", "NOTE", "SNOTE"];
+    private static readonly string[] HeaderTags = ["SOUR", "DEST", "DATE", "SUBM", "COPR", "LANG", "PLAC", "NOTE", "SNOTE"];
+
+    // 7.0 recommends UTC for a time under an exact date and shows it with a Z (gedcom-2-data-types.md, Time).
+    private const string TimeFormat = "HH:mm:ss'Z'";
+
+    /// <summary>
+    /// Writes the database to a file as <see cref="WriteGedcom(GedcomDatabase, string)"/> does, without creating a
+    /// writer. Create one to name your program in the file.
+    /// </summary>
+    /// <param name="database">The database to write.</param>
+    /// <param name="file">The path of the file to write.</param>
+    public static void OutputGedcom(GedcomDatabase database, string file)
+    {
+        new Gedcom7RecordWriter().WriteGedcom(database, file);
+    }
+
+    /// <summary>
+    /// Writes the database to a stream as <see cref="WriteGedcom(GedcomDatabase, Stream)"/> does, without creating a
+    /// writer. Create one to name your program in the file.
+    /// </summary>
+    /// <param name="database">The database to write.</param>
+    /// <param name="stream">The stream to write to.</param>
+    public static void OutputGedcom(GedcomDatabase database, Stream stream)
+    {
+        new Gedcom7RecordWriter().WriteGedcom(database, stream);
+    }
 
     /// <summary>
     /// Writes the database to a file, replacing anything already there. A database that can't be written leaves the
@@ -24,13 +49,13 @@ public static class Gedcom7RecordWriter
     /// </summary>
     /// <param name="database">The database to write.</param>
     /// <param name="file">The path of the file to write.</param>
-    public static void OutputGedcom(GedcomDatabase database, string file)
+    public void WriteGedcom(GedcomDatabase database, string file)
     {
         ArgumentNullException.ThrowIfNull(database);
 
         // Opening the file empties it, so everything that can fail on the database is done first.
         using var content = new MemoryStream();
-        OutputGedcom(database, content);
+        WriteGedcom(database, content);
 
         using var stream = File.Create(file);
         content.WriteTo(stream);
@@ -41,20 +66,27 @@ public static class Gedcom7RecordWriter
     /// </summary>
     /// <param name="database">The database to write.</param>
     /// <param name="stream">The stream to write to.</param>
-    public static void OutputGedcom(GedcomDatabase database, Stream stream)
+    public void WriteGedcom(GedcomDatabase database, Stream stream)
     {
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(stream);
 
-        var gedcom551 = Gedcom551Lines.Parse(RenderAsGedcom551(database));
+        var savedHeader = (database.Header ?? new GedcomHeader()).ForSaving(database, this, Clock.GetUtcNow(), TimeFormat);
+
+        // The program whose record numbers the RINs set in code are. The ones that were read are already EXIDs.
+        var sourceSystem = savedHeader.ApplicationSystemId;
+        var gedcom551 = Gedcom551Lines.Parse(RenderAsGedcom551(database, savedHeader));
         var header = gedcom551.Find(record => record.Tag == "HEAD") ?? new Gedcom7Node("HEAD", string.Empty);
-        var sourceSystem = header.Children.Find(child => child.Tag == "SOUR")?.Payload ?? string.Empty;
         var records = gedcom551.Where(record => record.Tag is not ("HEAD" or "TRLR")).ToList();
         var inlineNoteIds = database.Notes.Where(note => note.IsInline).Select(note => note.XRefID).ToHashSet(StringComparer.Ordinal);
         Gedcom7Notes.PutInPlace(header, records, inlineNoteIds);
         Gedcom7Migration.MigrateHeader(header, sourceSystem, database.IsReadFromGedcom7);
+
+        var recordIds = records.Select(record => record.Xref).ToHashSet(StringComparer.Ordinal);
         Gedcom7Migration.Migrate(records, sourceSystem, database.IsReadFromGedcom7);
-        Gedcom7Xrefs.VoidMissing([header, .. records]);
+        recordIds.ExceptWith(records.Select(record => record.Xref));
+
+        Gedcom7Xrefs.VoidMissing([header, .. records], recordIds);
         Gedcom7Xrefs.MakeValid([header, .. records]);
 
         using var writer = new Gedcom7LineWriter(stream);
@@ -118,10 +150,10 @@ public static class Gedcom7RecordWriter
         return schema;
     }
 
-    private static string RenderAsGedcom551(GedcomDatabase database)
+    private static string RenderAsGedcom551(GedcomDatabase database, GedcomHeader header)
     {
         using var buffer = new MemoryStream();
-        GedcomRecordWriter.OutputGedcomForMigration(database, buffer);
+        GedcomRecordWriter.OutputGedcomForMigration(database, header, buffer);
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
 }

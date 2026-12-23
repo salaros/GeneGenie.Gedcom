@@ -200,7 +200,7 @@ internal static class Gedcom7RequiredStructures
         var phrase = date.Children.Find(child => child.Tag == "PHRASE");
         var said = string.Join(' ', new[] { date.Payload, time?.Payload }.Where(text => !string.IsNullOrEmpty(text)));
 
-        if (phrase != null)
+        if (!string.IsNullOrWhiteSpace(phrase?.Payload))
         {
             said = said.Length == 0 ? phrase.Payload : $"{said} ({phrase.Payload})";
         }

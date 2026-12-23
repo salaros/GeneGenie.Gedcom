@@ -32,6 +32,12 @@ public class GedcomRecordReader
     private List<GedcomSourceCitation> sourceCitations;
     private List<GedcomRepositoryCitation> repoCitations;
 
+    // The id of the program that made the file, or empty until the header has said.
+    private string fileProgramId = string.Empty;
+
+    // The multimedia file whose own FILE line had no name but has lines under it, so a later FILE line is another file's.
+    private GedcomMultimediaFile fileWithoutName;
+
     private List<string> removedNotes;
 
     // Each link to a note read, with the record that holds it, so a link to a note dropped for having no text can be
@@ -263,6 +269,7 @@ public class GedcomRecordReader
         sourceCitations = new List<GedcomSourceCitation>();
         repoCitations = new List<GedcomRepositoryCitation>();
         customTagParents.Clear();
+        var parseStateBefore = parseState;
 
         // Register additional code pages from nuget package so we can deal with exotic character sets.
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
@@ -365,6 +372,12 @@ public class GedcomRecordReader
         }
         finally
         {
+            // A file that can't be opened leaves the database from before, if any, which isn't from this file.
+            if (!ReferenceEquals(parseState, parseStateBefore))
+            {
+                FinishProgram(Database.Header);
+            }
+
             if (stream != null)
             {
                 stream.Dispose();
@@ -416,12 +429,6 @@ public class GedcomRecordReader
                     }
                 }
 
-                // brothers keeper doesn't output a source name, so set the name to
-                // the same as the ID if it is empty
-                if (string.IsNullOrEmpty(header.ApplicationName) && !string.IsNullOrEmpty(header.ApplicationSystemId))
-                {
-                    header.ApplicationName = header.ApplicationSystemId;
-                }
             }
 
             // add any missing child in and spouse in linkage
@@ -1211,6 +1218,16 @@ public class GedcomRecordReader
                     }
 
                     break;
+                case GedcomRecordType.Multimedia:
+                    // A FILE line with no name and nothing under it says nothing.
+                    var media = (GedcomMultimediaRecord)current;
+
+                    foreach (var emptyFile in media.Files.Where(file => IsEmptyFile(media, file)).ToList())
+                    {
+                        media.Files.Remove(emptyFile);
+                    }
+
+                    break;
                 case GedcomRecordType.SourceCitation:
                     GedcomSourceCitation citation = (GedcomSourceCitation)current;
                     if (citation.ParsedText != null)
@@ -1270,6 +1287,11 @@ public class GedcomRecordReader
                 if (current.Level == 0 && current.RecordType != GedcomRecordType.Header)
                 {
                     AddTopLevelRecord(current);
+
+                    if (current is GedcomMultimediaRecord multimedia)
+                    {
+                        WarnAboutMissingFile(multimedia);
+                    }
                 }
 
                 current = null;
@@ -1286,6 +1308,30 @@ public class GedcomRecordReader
         return current;
     }
 
+    private static bool IsEmptyFile(GedcomMultimediaRecord multimedia, GedcomMultimediaFile file)
+    {
+        return string.IsNullOrEmpty(file.Filename + file.Format + file.Title + file.SourceMediaType) && !file.IsPrimary
+            && multimedia.KeptLinesUnder($"FILE {file.Filename}", file.Filename) is not { Count: > 0 };
+    }
+
+    // The 7.0 writer has to leave out what names no file, so the caller is told while there is time to add one.
+    private void WarnAboutMissingFile(GedcomMultimediaRecord multimedia)
+    {
+        if (multimedia.IsInsideCustomTag)
+        {
+            return;
+        }
+
+        if (multimedia.Files.All(file => string.IsNullOrWhiteSpace(file.Filename)))
+        {
+            Warn(GedcomReaderWarningCode.MultimediaWithoutFile, "This multimedia record names no file, which GEDCOM 7.0 requires, so it can't be saved as 7.0.", RecordLine(multimedia), multimedia.XRefID);
+        }
+        else if (multimedia.Files.Any(file => string.IsNullOrWhiteSpace(file.Filename)))
+        {
+            Warn(GedcomReaderWarningCode.MultimediaWithoutFile, "This multimedia record has a file with no name, which GEDCOM 7.0 requires, so that file can't be saved as 7.0.", RecordLine(multimedia), multimedia.XRefID);
+        }
+    }
+
     // Two records of the same kind with one id, such as two 0 @I1@ INDI, aren't valid GEDCOM, but mustn't
     // stop the file loading (issue #181). The later record gets a new id, so both are kept and saved. A
     // link can't tell the two apart, so links find the first. Records of different kinds with one id are
@@ -1298,6 +1344,11 @@ public class GedcomRecordReader
         {
             record.XRefID = database.GenerateXref(XrefPrefix(record.XRefID));
             Warn(GedcomReaderWarningCode.DuplicateXref, $"This {record.GedcomTag} record has the same id as an earlier {record.GedcomTag} record, so it was given the id {record.XRefID}. Links to the id find the earlier record.", RecordLine(record), record.XRefID);
+        }
+
+        if (record.AutomatedRecordId != null)
+        {
+            record.RecordNumberSystemId = fileProgramId;
         }
 
         database.Add(record.XRefID, record);
@@ -1592,6 +1643,8 @@ public class GedcomRecordReader
         kindXrefsReady = false;
         warnings.Clear();
         topLevelRecordLines.Clear();
+        fileWithoutName = null;
+        fileProgramId = string.Empty;
         unknownTagLevel = -1;
         lastDateLine = default;
         previousLine = default;
@@ -1814,6 +1867,7 @@ public class GedcomRecordReader
                     if (lineValueType == GedcomLineValueType.DataType)
                     {
                         headerRecord.ApplicationSystemId = lineValue;
+                        fileProgramId = lineValue;
                     }
 
                     break;
@@ -3529,26 +3583,23 @@ public class GedcomRecordReader
                     break;
 
                 case "FILE":
+                    var lineFile = multimediaRecord.Files.LastOrDefault();
+
+                    // A file read from a FORM before this line is this one. One that has a name, or lines under a FILE of
+                    // its own, isn't, and gets none of the lines under this one.
+                    if (lineFile == null || !string.IsNullOrEmpty(lineFile.Filename) || ReferenceEquals(lineFile, fileWithoutName))
+                    {
+                        lineFile = new GedcomMultimediaFile { Database = Database };
+                        multimediaRecord.Files.Add(lineFile);
+                    }
+
                     if (lineValueType == GedcomLineValueType.DataType)
                     {
-                        GedcomMultimediaFile file = null;
-                        if (multimediaRecord.Files.Count > 0)
-                        {
-                            file = multimediaRecord.Files[multimediaRecord.Files.Count - 1];
-                            if (!string.IsNullOrEmpty(file.Filename))
-                            {
-                                file = null;
-                            }
-                        }
-
-                        if (file == null)
-                        {
-                            file = new GedcomMultimediaFile();
-                            file.Database = Database;
-                            multimediaRecord.Files.Add(file);
-                        }
-
-                        file.Filename = lineValue;
+                        lineFile.Filename = lineValue;
+                    }
+                    else if (HasLinesUnderIt())
+                    {
+                        fileWithoutName = lineFile;
                     }
 
                     break;
@@ -5807,9 +5858,9 @@ public class GedcomRecordReader
     {
         GedcomSourceCitation sourceCitation = new GedcomSourceCitation();
 
-        // An inline note is written as a note record at level 0, so its citation is written one level below the
-        // record, while the citation's lines are still read at the level they have in the file.
-        sourceCitation.Level = record is GedcomNoteRecord ? record.Level + 1 : level;
+        // An inline note or multimedia object is written as a record at level 0, so its citation is written one level
+        // below the record, while the citation's lines are still read at the level they have in the file.
+        sourceCitation.Level = record is GedcomNoteRecord or GedcomMultimediaRecord ? record.Level + 1 : level;
         sourceCitation.ParsingLevel = level;
         sourceCitation.Database = parseState.Database;
 
@@ -5839,6 +5890,23 @@ public class GedcomRecordReader
         parseState.Records.Push(sourceCitation);
 
         sourceCitations.Add(sourceCitation);
+    }
+
+    // A file that is only read partway was made by the program its header names too, so this doesn't depend on success.
+    private static void FinishProgram(GedcomHeader header)
+    {
+        if (header == null)
+        {
+            return;
+        }
+
+        // Brother's Keeper doesn't output a source name, so the name is the id if it is empty.
+        if (string.IsNullOrEmpty(header.ApplicationName) && !string.IsNullOrEmpty(header.ApplicationSystemId))
+        {
+            header.ApplicationName = header.ApplicationSystemId;
+        }
+
+        header.MarkProgramAsRead();
     }
 
     // The reader drops a note with no text along with the links to it (EmptyNoteDropped). A link read before the note
@@ -6066,6 +6134,7 @@ public class GedcomRecordReader
 
             record.Multimedia.Add(multimedia.XRefID);
             parseState.Records.Push(multimedia);
+            topLevelRecordLines[multimedia] = lineNumber;
         }
     }
 
