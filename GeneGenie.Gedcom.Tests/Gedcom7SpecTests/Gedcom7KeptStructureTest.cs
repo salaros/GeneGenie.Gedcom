@@ -237,8 +237,8 @@ public sealed class Gedcom7KeptStructureTest : IDisposable
     }
 
     /// <summary>
-    /// The structures are kept only from a file whose header says 7.0. A 5.5.1 file that uses a 7.0 tag is read
-    /// as before: the tag is reported and dropped.
+    /// The structures are known only in a file whose header says 7.0. A 5.5.1 file that uses a 7.0 tag keeps it
+    /// as a tag the reader doesn't know there, and reports it.
     /// </summary>
     [Fact]
     public void Gedcom7_structure_in_a_gedcom551_file_is_still_reported()
@@ -247,7 +247,7 @@ public sealed class Gedcom7KeptStructureTest : IDisposable
 
         var reader = GedcomRecordReader.CreateReader(path);
 
-        Assert.Contains(reader.Warnings, warning => warning.Code == GedcomReaderWarningCode.UnknownTag);
+        Assert.Contains(reader.Warnings, warning => warning.Code == GedcomReaderWarningCode.UnknownTagKept);
     }
 
     private GedcomDatabase Read(string lines)

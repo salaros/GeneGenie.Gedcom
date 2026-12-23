@@ -119,7 +119,7 @@ public sealed class Gedcom7UniqueIdTest : IDisposable
 
     /// <summary>
     /// UID is read on records other than a person only from a file whose header says 7.0. A 5.5.1 file that uses
-    /// it there is read as before: the tag is reported and dropped.
+    /// it there keeps it as a tag the reader doesn't know there, and reports it.
     /// </summary>
     [Fact]
     public void Unique_id_on_a_family_in_a_gedcom551_file_is_still_reported()
@@ -128,7 +128,7 @@ public sealed class Gedcom7UniqueIdTest : IDisposable
 
         var reader = GedcomRecordReader.CreateReader(path);
 
-        Assert.Contains(reader.Warnings, warning => warning.Code == GedcomReaderWarningCode.UnknownTag);
+        Assert.Contains(reader.Warnings, warning => warning.Code == GedcomReaderWarningCode.UnknownTagKept);
     }
 
     private string Write(string lines)
