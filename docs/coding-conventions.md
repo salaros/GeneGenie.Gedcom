@@ -192,8 +192,9 @@ closed sets (`GedcomSex`, `GedcomEventType`, `GedcomCharset`) rather than compar
 
 ### No new warnings
 
-The build still has some warnings, and the aim is to clear them and treat warnings as errors. Please
-don't add new ones, and fix any in code you change. Don't suppress a warning just to quieten the
+The build has no warnings, and CI builds with `-warnaserror`, so a new warning fails the pull request.
+Build with `dotnet build --no-incremental -warnaserror` before pushing: an incremental build reports
+no warnings for a project it doesn't recompile. Don't suppress a warning just to quieten the
 build; if suppressing one really is right, keep it to the smallest scope and add a comment saying why.
 
 ## Tests

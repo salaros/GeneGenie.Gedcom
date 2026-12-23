@@ -1,0 +1,40 @@
+name: CI
+
+# Builds and tests every pull request, including pull requests from forks, which sonar.yml skips
+# because they cannot read SONAR_TOKEN. A clean checkout also catches test data that never got
+# committed: the tests read it from GeneGenie.Gedcom.Tests/Data.
+on:
+  push:
+    branches: [ main, dev ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .Net SDK (v10.0)
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      # docs/coding-conventions.md asks for a build with no warnings, so a warning fails the job.
+      - name: Build
+        run: dotnet build --no-incremental -warnaserror
+
+      - name: Test
+        run: dotnet test --no-build
