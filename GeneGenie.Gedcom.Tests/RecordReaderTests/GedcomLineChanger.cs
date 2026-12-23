@@ -52,7 +52,7 @@ public static class GedcomLineChanger
 
     private static bool IsEvent(List<string> tags)
     {
-        return tags[0] is "INDI" or "FAM" && tags[1] is not ("ADOP" or "ASSO" or "CHAN" or "CHIL" or "FAMC" or "FAMS" or "NAME" or "NOTE" or "OBJE"
+        return tags[0] is "INDI" or "FAM" && !tags[1].StartsWith('_') && tags[1] is not ("ADOP" or "ASSO" or "CHAN" or "CHIL" or "FAMC" or "FAMS" or "NAME" or "NOTE" or "OBJE"
             or "REFN" or "SLGS" or "SOUR" or "BAPL" or "CONL" or "ENDL" or "SLGC");
     }
 
@@ -106,6 +106,10 @@ public static class GedcomLineChanger
                 break;
             case GedcomLineChange.GivenCustomLine:
                 changed.InsertRange(end, [$"{level + 1} _FOO Zz custom", $"{level + 2} DATE 1 JAN 1801"]);
+                break;
+            case GedcomLineChange.EmptiedAndGivenCustomLine:
+                changed[index] = start;
+                changed.Insert(end, $"{level + 1} _FOO Zz custom");
                 break;
             case GedcomLineChange.GivenNote:
                 changed.Insert(end, $"{level + 1} NOTE Zz note");

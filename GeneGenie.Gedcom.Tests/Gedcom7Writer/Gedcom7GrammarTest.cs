@@ -30,7 +30,13 @@ public sealed class Gedcom7GrammarTest : IDisposable
         var types = official.Select(structure => structure.Split(' ')[0]).Distinct(StringComparer.Ordinal);
 
         var table = types.SelectMany(type => Gedcom7Grammar.SubstructuresOf(type)
-            .Select(entry => Gedcom7OfficialTables.Describe(type, entry.Key, entry.Value.Type, entry.Value.IsRepeatable, Gedcom7Grammar.IsPointer(entry.Value.Type))));
+            .Select(entry => Gedcom7OfficialTables.Describe(
+                type,
+                entry.Key,
+                entry.Value.Type,
+                $"{{{(Gedcom7Grammar.IsRequired(type, entry.Key) ? 1 : 0)}:{(entry.Value.IsRepeatable ? "M" : "1")}}}",
+                Gedcom7Grammar.PointerTarget(entry.Value.Type),
+                Gedcom7Grammar.HasPayload(entry.Value.Type))));
 
         Assert.Equal(official.Order(StringComparer.Ordinal), table.Order(StringComparer.Ordinal));
     }
@@ -66,7 +72,8 @@ public sealed class Gedcom7GrammarTest : IDisposable
     [InlineData("1 DEST Y|2 FOO a|3 BAR b", "1 DEST Y|2 _FOO a|3 BAR b")]
     [InlineData("1 PLAC|2 FORM City|2 FOO x", "1 PLAC|2 FORM City|2 _FOO x")]
     [InlineData("1 PLAC City, County", "1 PLAC|2 FORM City, County")]
-    [InlineData("1 PLAC City, County|2 FORM Town", "1 PLAC|2 FORM Town")]
+    [InlineData("1 PLAC City, County|2 FORM Town", "1 PLAC|2 _PLAC City, County|2 FORM Town")]
+    [InlineData("1 PLAC|2 _FOO x", "1 _PLAC|2 _FOO x")]
     [InlineData("1 COPR Ann|1 COPR Bob", "1 _COPR Bob")]
     public void Kept_header_line_follows_the_same_rules(string headerLines, string expected)
     {
@@ -76,19 +83,6 @@ public sealed class Gedcom7GrammarTest : IDisposable
         var written = Gedcom7Output.FromGedcom551File(files, file);
 
         Assert.Equal(expectedLines, Gedcom7Output.Structure(written, expectedLines[0]));
-    }
-
-    /// <summary>
-    /// 7.0 requires a FORM under HEAD.PLAC, so one that has none, nor a value to make it from, is left out.
-    /// </summary>
-    [Fact]
-    public void Header_place_without_a_form_is_left_out()
-    {
-        string[] file = ["0 HEAD", "1 GEDC", "2 VERS 5.5.1", "2 FORM LINEAGE-LINKED", "1 CHAR UTF-8", "1 PLAC", "2 _FOO x", "0 TRLR"];
-
-        var written = Gedcom7Output.FromGedcom551File(files, file);
-
-        Assert.DoesNotContain("1 PLAC", written);
     }
 
     /// <summary>

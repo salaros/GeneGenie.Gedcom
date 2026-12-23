@@ -7,7 +7,7 @@ namespace GeneGenie.Gedcom.Tests.Gedcom7Writer;
 
 /// <summary>
 /// Changes the lines of 5.5.1 files one at a time, as <see cref="RecordReaderTests.GedcomChangedLineLossTest"/> does, and
-/// checks that each is written as a 7.0 file with only the structures 7.0 has, where and as often as it has them.
+/// checks that each is written as a 7.0 file that has only what 7.0 allows, and all that it requires.
 /// </summary>
 /// <param name="output">Lists every line that 7.0 prohibits.</param>
 public sealed class Gedcom7ChangedLineTest(ITestOutputHelper output) : IDisposable
@@ -59,7 +59,6 @@ public sealed class Gedcom7ChangedLineTest(ITestOutputHelper output) : IDisposab
         using var written = new MemoryStream();
         Gedcom7RecordWriter.OutputGedcom(database, written);
 
-        var linesWritten = Encoding.UTF8.GetString(written.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        return tables.Violations(linesWritten).Select(violation => $"{path}: {violation}");
+        return tables.Violations(Encoding.UTF8.GetString(written.ToArray())).Select(violation => $"{path}: {violation}");
     }
 }

@@ -66,6 +66,24 @@ public class GedcomCustomTag
     internal bool IsWrittenLast { get; set; }
 
     /// <summary>
+    /// Gets a value indicating whether the line was read beside the value the record holds for its tag, which is then
+    /// <see cref="ValueReadBeside"/>.
+    /// </summary>
+    internal bool IsReadBesideValue { get; private set; }
+
+    /// <summary>
+    /// Gets the value the record held for the tag once the file was read, such as the sex of a person whose second SEX this
+    /// is. Once code changes that value, this line would contradict it, so it isn't written.
+    /// </summary>
+    internal object ValueReadBeside { get; private set; }
+
+    /// <summary>
+    /// Gets or sets, for a RIN beside the one its record holds, the program whose number it is, as the file's HEAD.SOUR
+    /// names it, which 7.0 says in the TYPE of an EXID. Null for any other line.
+    /// </summary>
+    internal string RecordNumberSystemId { get; set; }
+
+    /// <summary>
     /// Gets or sets, for a GEDCOM 7.0 void pointer such as <c>CHIL @VOID@</c>, how many of its record's values with
     /// the same tag, such as the family's children, were read before it, so the record writes it in that place among
     /// them, as 7.0 keeps the order of structures with the same tag. Null for a line written with the record's other
@@ -111,6 +129,16 @@ public class GedcomCustomTag
     public string Value { get; set; } = string.Empty;
 
     /// <summary>
+    /// Ties the line to the value the record holds for its tag.
+    /// </summary>
+    /// <param name="value">The value, or null if there is none.</param>
+    internal void ReadBeside(object value)
+    {
+        IsReadBesideValue = true;
+        ValueReadBeside = value;
+    }
+
+    /// <summary>
     /// Writes this line and the lines under it.
     /// </summary>
     /// <param name="sw">The writer to output to.</param>
@@ -124,10 +152,12 @@ public class GedcomCustomTag
             return;
         }
 
+        var isExternalId = isForGedcom7Writer && RecordNumberSystemId != null && !IsPointer && !string.IsNullOrWhiteSpace(Value);
+
         sw.Write(Environment.NewLine);
         sw.Write(level.ToString());
         sw.Write(" ");
-        sw.Write(isForGedcom7Writer && IsUnknownToGedcom7 ? ExtensionTag(Tag) : Tag);
+        sw.Write(isExternalId ? "EXID" : isForGedcom7Writer && IsUnknownToGedcom7 ? ExtensionTag(Tag) : Tag);
 
         if (IsPointer)
         {
@@ -144,6 +174,12 @@ public class GedcomCustomTag
             // A date kept as read, such as one under a 5.5.1 BAPL, keeps its calendar escape, @#DJULIAN@ for example.
             sw.Write(" ");
             sw.Write(Tag == "DATE" ? GedcomDate.EscapeAtSigns(Value) : Util.LineText(Value, level));
+        }
+
+        if (isExternalId)
+        {
+            sw.Write(Environment.NewLine);
+            sw.Write($"{level + 1} TYPE {Util.LineText(Parser.Gedcom7Migration.RecordNumberType(RecordNumberSystemId), level + 1)}");
         }
 
         foreach (var child in Children)

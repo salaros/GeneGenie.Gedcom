@@ -43,7 +43,7 @@ public sealed class GedcomLossFinder
     {
         return path.Split('.') switch
         {
-            ["HEAD", "SOUR" or "DATE" or "GEDC" or "CHAR"] => true,
+            ["HEAD", "DATE" or "GEDC" or "CHAR"] or ["HEAD", "SOUR", "NAME" or "VERS" or "CORP"] => true,
 
             // A TYPE that repeats the tag it is under, such as BAPM's TYPE BAPM.
             [.., var parent, "TYPE"] when line.Value == parent => true,
@@ -115,7 +115,7 @@ public sealed class GedcomLossFinder
 
     // Puts what a record written in place holds where the pointer to it is, and gives a multimedia file's FORM and TITL one
     // place, as 5.5.1 has them beside FILE in place and under it in a record.
-    private List<GedcomSampleLine> LinesUnder(GedcomSampleLine line, bool isWritten)
+    private List<GedcomSampleLine> LinesUnder(string path, GedcomSampleLine line, bool isWritten)
     {
         var lines = isWritten ? line.Children.ToList() : line.Children.ConvertAll(AsRead);
 
@@ -137,7 +137,7 @@ public sealed class GedcomLossFinder
         }
 
         // Some files have a citation's DATE and TEXT under a DATA each.
-        if (line.Tag == "SOUR")
+        if (line.Tag == "SOUR" && path != "HEAD.SOUR")
         {
             lines.AddRange(lines.Where(child => child.Tag == "DATA").SelectMany(data => data.Children).ToList());
             lines.RemoveAll(child => child.Tag == "DATA");
@@ -186,11 +186,12 @@ public sealed class GedcomLossFinder
                 continue;
             }
 
-            var isValueReported = IsValueReported(line);
+            // HEAD.SOUR names the program that saves the file.
+            var isValueReported = IsValueReported(line) || path == "HEAD.SOUR";
             var best = unmatched
                 .Where(candidate => candidate.Tag == line.Tag && candidate.Xref == line.Xref
                     && (isValueReported || line.Value.Length == 0 || HasSameValue(line.Tag, ValueNotReported(line), WrittenValue(candidate))))
-                .Select(candidate => (Line: candidate, Lost: Lost(path, LinesUnder(line, isWritten: false), LinesUnder(candidate, isWritten: true))))
+                .Select(candidate => (Line: candidate, Lost: Lost(path, LinesUnder(path, line, isWritten: false), LinesUnder(path, candidate, isWritten: true))))
                 .OrderBy(candidate => candidate.Lost.Count)
                 .FirstOrDefault();
 
@@ -201,7 +202,7 @@ public sealed class GedcomLossFinder
             }
             else
             {
-                var lostUnder = Lost(path, LinesUnder(line, isWritten: false), []);
+                var lostUnder = Lost(path, LinesUnder(path, line, isWritten: false), []);
 
                 // An empty line says nothing without lines under it, or once those were reported, unless it is an event.
                 var isEvent = parentPath is "FAM" or "INDI" && line.Tag != "NCHI" && GedcomEvent.TryTagToType(line.Tag, out _);

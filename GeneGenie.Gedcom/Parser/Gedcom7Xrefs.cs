@@ -91,14 +91,19 @@ internal static class Gedcom7Xrefs
         }
     }
 
+    /// <summary>
+    /// Checks whether 7.0 allows a character in an id or a tag (grammar.abnf, tagchar).
+    /// </summary>
+    /// <param name="character">The character.</param>
+    /// <returns>True for an upper-case letter, a digit or an underscore.</returns>
+    internal static bool IsTagChar(char character)
+    {
+        return char.IsAsciiLetterUpper(character) || char.IsAsciiDigit(character) || character == '_';
+    }
+
     private static bool IsValid(string id)
     {
         return id != GedcomParser.VoidXref && id.All(IsTagChar);
-    }
-
-    private static bool IsTagChar(char character)
-    {
-        return char.IsAsciiLetterUpper(character) || char.IsAsciiDigit(character) || character == '_';
     }
 
     private static string NewId(string id, HashSet<string> taken)

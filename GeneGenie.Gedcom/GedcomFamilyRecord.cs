@@ -1162,6 +1162,47 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
         return $"CHIL {child} parent pedigree";
     }
 
+    // Family Tree Maker's _FREL and _MREL for a child whose pedigree differs between the parents. Every other pedigree goes on
+    // the child's FAMC line as standard PEDI. Both are written, so the natural parent isn't lost when the file is read back.
+    private void OutputParentPedigrees(TextWriter sw, string child, GedcomFamilyLink link)
+    {
+        var linesRead = KeptLinesUnder(ParentPedigreeName(child), link.ParentPedigrees);
+
+        if (linesRead?.Count > 0)
+        {
+            OutputGedcom7LinesUnder(sw, ParentPedigreeName(child), link.ParentPedigrees, Level + 2);
+            return;
+        }
+
+        var isAsRead = linesRead != null;
+        var (father, mother) = link.Pedigree switch
+        {
+            PedigreeLinkageType.FatherAdopted => (PedigreeLinkageType.Adopted, PedigreeLinkageType.Birth),
+            PedigreeLinkageType.MotherAdopted => (PedigreeLinkageType.Birth, PedigreeLinkageType.Adopted),
+            _ when isAsRead || link.FatherPedigree == link.MotherPedigree => (PedigreeLinkageType.Unknown, PedigreeLinkageType.Unknown),
+            _ => (link.FatherPedigree, link.MotherPedigree),
+        };
+
+        OutputParentPedigree(sw, "_FREL", father);
+        OutputParentPedigree(sw, "_MREL", mother);
+    }
+
+    private void OutputParentPedigree(TextWriter sw, string tag, PedigreeLinkageType pedigree)
+    {
+        var word = pedigree switch
+        {
+            PedigreeLinkageType.Adopted => "Adopted",
+            PedigreeLinkageType.Birth => "Natural",
+            _ => null,
+        };
+
+        if (word != null)
+        {
+            sw.Write(Environment.NewLine);
+            sw.Write($"{Level + 2} {tag} {word}");
+        }
+    }
+
     /// <summary>
     /// Output GEDCOM format for this instance.
     /// </summary>
@@ -1213,7 +1254,6 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             OutputGedcom7LinesUnder(sw, "WIFE", wife, Level + 2);
         }
 
-        string levelPlusTwo = (Level + 2).ToString();
         foreach (var (position, childID) in children.Index())
         {
             OutputVoidPointersAt(sw, "CHIL", position, Level + 1);
@@ -1223,6 +1263,12 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             sw.Write("@");
             sw.Write(childID);
             sw.Write("@");
+
+            if (children.IndexOf(childID) < position)
+            {
+                // The same child again: what is known of it is written once, under the first.
+                continue;
+            }
 
             // Each child's kept lines are named by the child, so they stay with the child when others are removed.
             OutputGedcom7LinesUnder(sw, $"CHIL {childID}", childID, Level + 2);
@@ -1235,33 +1281,10 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             var child = Database[childID] as GedcomIndividualRecord;
             if (child != null)
             {
-                // Only a mixed pedigree (one parent adoptive, one natural) is written here, as Family Tree
-                // Maker's _FREL / _MREL. Every other pedigree goes on the child's FAMC line as standard PEDI.
-                // Both tags are written, so the natural parent isn't lost when the file is read back.
                 GedcomFamilyLink link = null;
                 if (child.ChildInFamily(XrefId, out link))
                 {
-                    OutputGedcom7LinesUnder(sw, ParentPedigreeName(childID), link.ParentPedigrees, Level + 2);
-
-                    switch (link.Pedigree)
-                    {
-                        case PedigreeLinkageType.FatherAdopted:
-                            sw.Write(Environment.NewLine);
-                            sw.Write(levelPlusTwo);
-                            sw.Write(" _FREL Adopted");
-                            sw.Write(Environment.NewLine);
-                            sw.Write(levelPlusTwo);
-                            sw.Write(" _MREL Natural");
-                            break;
-                        case PedigreeLinkageType.MotherAdopted:
-                            sw.Write(Environment.NewLine);
-                            sw.Write(levelPlusTwo);
-                            sw.Write(" _FREL Natural");
-                            sw.Write(Environment.NewLine);
-                            sw.Write(levelPlusTwo);
-                            sw.Write(" _MREL Adopted");
-                            break;
-                    }
+                    OutputParentPedigrees(sw, childID, link);
                 }
                 else
                 {

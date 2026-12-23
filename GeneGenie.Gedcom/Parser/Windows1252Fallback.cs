@@ -7,7 +7,7 @@ namespace GeneGenie.Gedcom.Parser;
 
 /// <summary>
 /// Reads the bytes in a UTF-8 file that aren't UTF-8 as Windows-1252, which some programs write while the header says
-/// UTF-8. .NET would replace each with a question mark, and its letter would be lost.
+/// UTF-8 or ASCII, or names a character set the library doesn't know. .NET would replace each with a question mark, and its letter would be lost.
 /// </summary>
 internal sealed class Windows1252Fallback : DecoderFallback
 {

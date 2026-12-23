@@ -72,6 +72,13 @@ public sealed class GedcomHeaderKeptLinesTest : IDisposable
     /// <param name="headerLines">The lines under HEAD, separated by a bar.</param>
     [Theory]
     [InlineData("1 COPR Someone|2 DATE 19 MAR 2016")]
+    [InlineData("1 LANG English|2 NAME foo")]
+    [InlineData("1 LANG English|2 TIME foo")]
+    [InlineData("1 LANG English|2 CORP foo")]
+    [InlineData("1 LANG English|2 DATA foo")]
+    [InlineData("1 SOUR MyApp|2 DATA a|2 DATA b")]
+    [InlineData("1 SOUR MyApp|2 DATA a|3 DATE 1 JAN 1900|3 DATE 2 JAN 1901")]
+    [InlineData("1 SOUR MyApp|2 DATA a|3 COPR c|3 COPR d")]
     [InlineData("1 SOUR MyApp|2 CORP Company|3 FOO Bar")]
     [InlineData("1 SOUR MyApp|2 CORP Company|3 ADDR Street|4 FOO Bar")]
     public void Unknown_tag_deeper_in_the_header_is_reported(string headerLines)

@@ -201,7 +201,8 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
 
         set
         {
-            if (value != date)
+            // By reference, as a date just made has no content yet and equals any other without one.
+            if (!ReferenceEquals(value, date))
             {
                 date = value;
                 Changed();

@@ -118,7 +118,7 @@ internal static partial class Gedcom7Migration
                 MigratePartners(record);
             }
 
-            Gedcom7Grammar.SetAsideRepeats(record);
+            Gedcom7Grammar.SetAsideMisfits(record);
             MigrateCivilMarriages(record);
             Gedcom7RequiredStructures.AddToRecord(record);
             MigrateSubstructures(record, sourceSystem, isReadFromGedcom7);
@@ -162,7 +162,7 @@ internal static partial class Gedcom7Migration
     }
 
     // HEAD.PLAC has no payload in 7.0 but needs a FORM (payloads.tsv, cardinalities.tsv), so a value becomes the FORM when
-    // there is none.
+    // there is none. Gedcom7Grammar makes what is left over an extension structure.
     private static void MigrateHeaderPlace(Gedcom7Node header)
     {
         foreach (var place in header.Children.Where(child => child.Tag == "PLAC"))
@@ -170,25 +170,24 @@ internal static partial class Gedcom7Migration
             if (place.Payload.Trim().Length > 0 && !place.Children.Exists(child => child.Tag == "FORM"))
             {
                 place.Children.Insert(0, new Gedcom7Node("FORM", place.Payload));
+                place.Payload = string.Empty;
             }
-
-            place.Payload = string.Empty;
         }
-
-        header.Children.RemoveAll(child => child.Tag == "PLAC" && !child.Children.Exists(form => form.Tag == "FORM"));
     }
 
     // 5.5.1 programs write two men or two women as two HUSB or two WIFE lines. FamilySearch's same-sex-marriage.ged has one
-    // of each for two men, so the second takes the place that is free.
+    // of each for two men, so the second takes the place that is free. The same person twice is no couple.
     private static void MigratePartners(Gedcom7Node family)
     {
         foreach (var (tag, other) in new[] { ("HUSB", "WIFE"), ("WIFE", "HUSB") })
         {
             var partners = family.Children.Where(child => child.Tag == tag && child.HoldsPointer).ToList();
 
-            if (partners.Count > 1 && !family.Children.Exists(child => child.Tag == other))
+            var second = partners.Find(partner => partner.Payload != partners[0].Payload);
+
+            if (second != null && !family.Children.Exists(child => child.Tag == other && child.HoldsPointer))
             {
-                partners[1].Tag = other;
+                second.Tag = other;
             }
         }
     }
@@ -263,7 +262,8 @@ internal static partial class Gedcom7Migration
             RemoveEmptyStructures(child);
         }
 
-        node.Children.RemoveAll(child => child.Tag != "CONT" && child.Children.Count == 0 && child.Payload.Trim().Length == 0
+        node.Children.RemoveAll(child => child.Tag != "CONT" && child.Children.Count == 0
+            && (child.Payload.Trim().Length == 0 || (child.Tag == "DATE" && EmptyDatePhrase().IsMatch(child.Payload)))
             && (!child.Payload.Contains('\n') || IsEvent(node, child) || IsOrdinance(node, child)));
     }
 
@@ -284,15 +284,21 @@ internal static partial class Gedcom7Migration
         // change date that can't be written as one is left out.
         node.Children.RemoveAll(child => child.Tag == "CHAN" && !HasExactDate(child, isReadFromGedcom7));
 
+        // CREA's date is an exact one too, but what it says can't be had from anywhere else.
+        foreach (var creation in node.Children.Where(child => child.Tag == "CREA" && !HasExactDate(child, isReadFromGedcom7)))
+        {
+            creation.Tag = GedcomCustomTag.ExtensionTag(creation.Tag);
+        }
+
         if (node.Tag == "NAME")
         {
-            node.Children.RemoveAll(child => IsNamePiece(child) && child.Payload.Trim().Length == 0);
-
             // A 7.0 file repeats a piece instead of separating its parts with commas, so a comma there is text.
             if (!isReadFromGedcom7)
             {
                 SplitNamePieces(node);
             }
+
+            node.Children.RemoveAll(child => IsNamePiece(child) && child.Payload.Trim().Length == 0 && child.Children.Count == 0);
         }
 
         if (node.Tag is "NAME" or "PLAC")
@@ -333,7 +339,8 @@ internal static partial class Gedcom7Migration
 
             if ((node.Tag, child.Tag) is ("INDI", "NAME") or ("NAME", "TRAN"))
             {
-                child.Payload = WithPairedSlashes(child.Payload);
+                // A name has no tab or line break in 7.0 (grammar.abnf, PersonalName).
+                child.Payload = WithPairedSlashes(LineBreakOrTab().Replace(child.Payload, " "));
             }
 
             if (node.Tag is "INDI" or "FAM" && child.Tag is "NCHI" or "NMR")
@@ -358,15 +365,16 @@ internal static partial class Gedcom7Migration
                 child.Payload = Gedcom7MultimediaFiles.Url(child.Payload);
             }
 
-            if (node.Tag == "FILE" && child.Tag == "FORM")
+            // Only a FILE's TRAN has a FORM.
+            if (node.Tag is "FILE" or "TRAN" && child.Tag == "FORM")
             {
                 child.Payload = Gedcom7MultimediaFiles.MediaType(child.Payload);
             }
 
-            if (child.Tag == "DATE")
+            if (child.Tag is "DATE" or "SDATE")
             {
-                // The DATE of a change date and of an ordinance's status is DATE-exact; FAMC.STAT has no DATE.
-                MigrateDate(child, isExact: node.Tag is "CHAN" or "STAT", isReadFromGedcom7);
+                // The DATE of a change or creation date and of an ordinance's status is DATE-exact; FAMC.STAT has no DATE.
+                MigrateDate(child, isExact: node.Tag is "CHAN" or "CREA" or "STAT", isReadFromGedcom7);
             }
 
             // An extension structure's substructures mean what the extension defines, so they are left as they are.
@@ -448,7 +456,7 @@ internal static partial class Gedcom7Migration
         {
             if (node.Children[i].Tag == "QUAY")
             {
-                node.Children[i] = new Gedcom7Node("NOTE", $"Quality of data: {node.Children[i].Payload.Trim()}");
+                node.Children[i] = node.Children[i].ToNote($"Quality of data: {node.Children[i].Payload.Trim()}");
             }
         }
     }
@@ -527,7 +535,7 @@ internal static partial class Gedcom7Migration
     // 5.5.1 separates the parts of a name piece with commas; 7.0 repeats the piece instead, so
     // SURN "Hernandez, Martinez" becomes SURN Hernandez and SURN Martinez (migration guide, Name Piece Values).
     // The guide's example algorithm that joins the parts back into one piece is not used: it would join the
-    // Hernandez example itself, so SPFX "de, la" also becomes two pieces.
+    // Hernandez example itself, so SPFX "de, la" also becomes two pieces. The first has the lines under the piece.
     private static void SplitNamePieces(Gedcom7Node name)
     {
         for (var i = name.Children.Count - 1; i >= 0; i--)
@@ -541,8 +549,11 @@ internal static partial class Gedcom7Migration
 
             var parts = piece.Payload
                 .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                .Select(part => new Gedcom7Node(piece.Tag, part));
+                .Select(part => new Gedcom7Node(piece.Tag, part))
+                .DefaultIfEmpty(new Gedcom7Node(piece.Tag, string.Empty))
+                .ToList();
 
+            parts[0].Children.AddRange(piece.Children);
             name.Children.RemoveAt(i);
             name.Children.InsertRange(i, parts);
         }
@@ -570,15 +581,18 @@ internal static partial class Gedcom7Migration
 
     private static Gedcom7Node Translation(Gedcom7Node variation, Dictionary<string, string> languages, string undetermined)
     {
-        var type = variation.Children.Find(child => child.Tag == "TYPE")?.Payload.Trim() ?? string.Empty;
+        var typeNode = variation.Children.Find(child => child.Tag == "TYPE");
+        var type = typeNode?.Payload.Trim() ?? string.Empty;
         var translation = new Gedcom7Node("TRAN", variation.Payload);
         translation.Children.Add(new Gedcom7Node("LANG", languages.GetValueOrDefault(type, undetermined)));
 
-        if (type.Length > 0 && !languages.ContainsKey(type))
+        if (typeNode != null && (!languages.ContainsKey(type) || typeNode.Children.Count > 0))
         {
-            translation.Children.Add(new Gedcom7Node("_TYPE", type));
+            typeNode.Tag = GedcomCustomTag.ExtensionTag(typeNode.Tag);
+            translation.Children.Add(typeNode);
         }
 
+        translation.Children.AddRange(variation.Children.Where(child => child != typeNode));
         return translation;
     }
 
@@ -607,11 +621,13 @@ internal static partial class Gedcom7Migration
             return;
         }
 
-        record.Children.Remove(title);
+        var files = record.Children.FindAll(child => child.Tag == "FILE" && !child.Children.Exists(sub => sub.Tag == "TITL"));
 
-        foreach (var file in record.Children.Where(child => child.Tag == "FILE" && !child.Children.Exists(sub => sub.Tag == "TITL")))
+        // One that no file takes stays, for Gedcom7Grammar to make an extension structure.
+        if (files.Count > 0)
         {
-            file.Children.Add(Copy(title));
+            record.Children.Remove(title);
+            files.ForEach(file => file.Children.Add(Copy(title)));
         }
     }
 
@@ -787,6 +803,12 @@ internal static partial class Gedcom7Migration
 
     [GeneratedRegex(@"^(?:(?<calendar>@#D[^@]+@ )?INT (?<date>.+?) )?\((?<phrase>.*)\)$", RegexOptions.IgnoreCase)]
     private static partial Regex InterpretedDate();
+
+    [GeneratedRegex(@"^\s*\(\s*\)\s*$")]
+    private static partial Regex EmptyDatePhrase();
+
+    [GeneratedRegex(@"\r?\n|\t")]
+    private static partial Regex LineBreakOrTab();
 
     private static string CalendarKeywords(string date)
     {

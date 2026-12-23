@@ -56,7 +56,8 @@ public class GedcomSpouseSealingRecord : GedcomRecord, IComparable, IComparable<
 
         set
         {
-            if (value != date)
+            // By reference, as a date just made has no content yet and equals any other without one.
+            if (!ReferenceEquals(value, date))
             {
                 date = value;
                 Changed();

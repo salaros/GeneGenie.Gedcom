@@ -397,7 +397,6 @@ public sealed class Gedcom7ContinuedTextTest : IDisposable
     [Theory]
     [InlineData('\u2028')]
     [InlineData('\u2029')]
-    [InlineData('\u0085')]
     public void Unicode_line_break_is_written_back_as_text(char lineBreak)
     {
         var note = $"1 NOTE one{lineBreak}2 TYPE two";

@@ -212,6 +212,7 @@ public class GedcomRepositoryCitation : GedcomRecord, IEquatable<GedcomRepositor
             string levelPlusTwo = null;
 
             int i = 0;
+            int otherIndex = 0;
             foreach (string callNumber in CallNumbers)
             {
                 sw.Write(Environment.NewLine);
@@ -221,7 +222,6 @@ public class GedcomRepositoryCitation : GedcomRecord, IEquatable<GedcomRepositor
                 sw.Write(line);
 
                 SourceMediaType mediaType = MediaTypes[i];
-                int otherIndex = 0;
                 var medium = mediaType switch
                 {
                     SourceMediaType.None => null,

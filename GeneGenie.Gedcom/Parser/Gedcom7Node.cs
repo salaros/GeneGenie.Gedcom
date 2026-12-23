@@ -58,15 +58,22 @@ internal sealed class Gedcom7Node(string tag, string payload)
     }
 
     /// <summary>
-    /// Makes a NOTE that says what the structure said, with the extension structures under it, which any structure may
-    /// have.
+    /// Makes a NOTE that says what the structure said, with the structures under it. A citation stays one, as a NOTE may have
+    /// them, and the others become extension structures, which any structure may have.
     /// </summary>
     /// <param name="text">The NOTE's text.</param>
+    /// <param name="tagsInText">The tags of the structures that the text says already. Those under them are kept.</param>
     /// <returns>The NOTE to put in the structure's place.</returns>
-    public Gedcom7Node ToNote(string text)
+    public Gedcom7Node ToNote(string text, params string[] tagsInText)
     {
         var note = new Gedcom7Node("NOTE", text);
-        note.Children.AddRange(Children.Where(child => child.Tag.StartsWith('_')));
+
+        foreach (var child in ChildrenWithout(tagsInText))
+        {
+            child.Tag = child.Tag == "SOUR" && child.HoldsPointer ? child.Tag : GedcomCustomTag.ExtensionTag(child.Tag);
+            note.Children.Add(child);
+        }
+
         return note;
     }
 
@@ -78,5 +85,10 @@ internal sealed class Gedcom7Node(string tag, string payload)
     public static bool IsPointer(string payload)
     {
         return payload.Length > 2 && payload[0] == '@' && payload[^1] == '@' && payload.IndexOf('@', 1) == payload.Length - 1 && payload[1] != '#';
+    }
+
+    private IEnumerable<Gedcom7Node> ChildrenWithout(string[] tags)
+    {
+        return Children.SelectMany(child => tags.Contains(child.Tag) ? child.ChildrenWithout(tags) : [child]);
     }
 }

@@ -189,6 +189,14 @@ public abstract class GedcomRecord
     private protected virtual int NoteLevel => Level + 1;
 
     /// <summary>
+    /// Gives a citation the level its lines are written at, where that isn't the one it was read at.
+    /// </summary>
+    /// <param name="citation">The citation.</param>
+    private protected virtual void MoveToNoteLevel(GedcomSourceCitation citation)
+    {
+    }
+
+    /// <summary>
     /// Gets or sets the x reference identifier.
     /// </summary>
     /// <value>
@@ -776,7 +784,9 @@ public abstract class GedcomRecord
     {
         string levelPlusOne = null;
 
-        if (ChangeDate != null)
+        var latestChangeDate = ChangeDate;
+
+        if (latestChangeDate != null)
         {
             if (levelPlusOne == null)
             {
@@ -787,34 +797,43 @@ public abstract class GedcomRecord
             sw.Write(levelPlusOne);
             sw.Write(" CHAN ");
 
-            ChangeDate.Output(sw);
+            latestChangeDate.Output(sw);
 
             // Extension structures kept from under CHAN, beside its DATE.
-            ChangeDate.OutputGedcom7LinesUnder(sw, "CHAN", null, Level + 2);
+            latestChangeDate.OutputGedcom7LinesUnder(sw, "CHAN", null, Level + 2);
+
+            // The date may be a later one, of a note written in place for example, but the record's own CHAN keeps its notes.
+            if (!ReferenceEquals(latestChangeDate, changeDate))
+            {
+                changeDate.Level = latestChangeDate.Level;
+                changeDate.OutputStandard(sw);
+                changeDate.OutputGedcom7LinesUnder(sw, "CHAN", null, Level + 2);
+            }
         }
 
         if (notes != null)
         {
             foreach (var (position, noteID) in Notes.Index())
             {
-                OutputVoidPointersAt(sw, "NOTE", position, Level + 1);
+                OutputVoidPointersAt(sw, "NOTE", position, NoteLevel);
                 sw.Write(Environment.NewLine);
                 sw.Write("{0} NOTE @{1}@", NoteLevel, noteID);
             }
         }
 
-        OutputVoidPointersAfter(sw, "NOTE", notes?.Count ?? 0, Level + 1);
+        OutputVoidPointersAfter(sw, "NOTE", notes?.Count ?? 0, NoteLevel);
 
         if (sources != null)
         {
             foreach (var (position, citation) in Sources.Index())
             {
-                OutputVoidPointersAt(sw, "SOUR", position, Level + 1);
+                OutputVoidPointersAt(sw, "SOUR", position, NoteLevel);
+                MoveToNoteLevel(citation);
                 citation.Output(sw);
             }
         }
 
-        OutputVoidPointersAfter(sw, "SOUR", sources?.Count ?? 0, Level + 1);
+        OutputVoidPointersAfter(sw, "SOUR", sources?.Count ?? 0, NoteLevel);
 
         if (multimedia != null)
         {
@@ -918,7 +937,7 @@ public abstract class GedcomRecord
             return;
         }
 
-        foreach (var customTag in customTags.Where(customTag => customTag.SameTagPosition == null && !customTag.IsWrittenLast))
+        foreach (var customTag in customTags.Where(customTag => customTag.SameTagPosition == null && !customTag.IsWrittenLast && IsStillBesideValue(customTag)))
         {
             customTag.Output(sw, level);
         }
@@ -932,7 +951,7 @@ public abstract class GedcomRecord
     /// <param name="level">The level to write the lines at.</param>
     internal void OutputLinesWrittenLast(TextWriter sw, int level)
     {
-        foreach (var customTag in customTags?.Where(customTag => customTag.IsWrittenLast) ?? [])
+        foreach (var customTag in customTags?.Where(customTag => customTag.IsWrittenLast && IsStillBesideValue(customTag)) ?? [])
         {
             customTag.Output(sw, level);
         }
@@ -1011,6 +1030,19 @@ public abstract class GedcomRecord
     }
 
     /// <summary>
+    /// Keeps the lines under a value with it when a CONT or CONC line after them adds to the value.
+    /// </summary>
+    /// <param name="name">Names the value, as for <see cref="Gedcom7LinesUnder"/>.</param>
+    /// <param name="value">The value as read so far.</param>
+    internal void MoveLinesUnder(string name, object value)
+    {
+        if (gedcom7LinesUnderValues?.TryGetValue(name, out var kept) == true)
+        {
+            gedcom7LinesUnderValues[name] = (value, kept.Lines);
+        }
+    }
+
+    /// <summary>
     /// Names, for <see cref="Gedcom7LinesUnder"/>, a GEDCOM 7.0 enumeration line whose value is an extension tag, such
     /// as <c>SEX _Q</c>, which 7.0 allows in every enumeration but the record's property has no value for. The whole
     /// line is kept with the property's value as read, so it is written in place of the property only while the
@@ -1069,6 +1101,12 @@ public abstract class GedcomRecord
         }
     }
 
+    // Whether the value a kept line was read beside, such as the husband beside HUSB @VOID@, is the one the record still holds.
+    private bool IsStillBesideValue(GedcomCustomTag customTag)
+    {
+        return !customTag.IsReadBesideValue || Equals(Parser.GedcomLineRules.ValueOf(this, customTag.Tag), customTag.ValueReadBeside);
+    }
+
     // Writes the custom tags with a tag whose position among the record's values with that tag passes the test.
     private void OutputVoidPointers(TextWriter sw, string tag, int level, Func<int, bool> isAtPosition)
     {
@@ -1078,7 +1116,7 @@ public abstract class GedcomRecord
         }
 
         var voidPointers = customTags.Where(customTag => customTag.Tag == tag
-            && customTag.SameTagPosition is int position && isAtPosition(position));
+            && customTag.SameTagPosition is int position && isAtPosition(position) && IsStillBesideValue(customTag));
 
         foreach (var customTag in voidPointers)
         {

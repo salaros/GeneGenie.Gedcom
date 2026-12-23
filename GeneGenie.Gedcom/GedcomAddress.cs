@@ -841,6 +841,19 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
     }
 
     /// <summary>
+    /// Keeps the lines under a value with it when a CONT or CONC line after them adds to the value.
+    /// </summary>
+    /// <param name="tag">The value's tag, such as ADDR.</param>
+    /// <param name="value">The value as read so far.</param>
+    internal void MoveLinesUnder(string tag, string value)
+    {
+        if (linesUnderValues?.TryGetValue(tag, out var kept) == true)
+        {
+            linesUnderValues[tag] = (value, kept.Lines);
+        }
+    }
+
+    /// <summary>
     /// Gets the PHON, EMAIL, FAX and WWW lines read after the three of each that <see cref="Phone1"/> to
     /// <see cref="Www3"/> hold. GEDCOM 7.0 allows any number of each and 5.5.1 allows three, so those of a 7.0 file are
     /// written to 7.0 only. Those of a 5.5.1 file are written to both, as the file had them.

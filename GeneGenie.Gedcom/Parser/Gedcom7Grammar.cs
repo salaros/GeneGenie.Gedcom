@@ -135,10 +135,44 @@ internal static class Gedcom7Grammar
             "ADDR CHAN CREA EMAIL* EXID* FAX* LANG=SUBM-LANG* NAME NOTE* OBJE* PHON* REFN* SNOTE* UID* WWW*"),
     ];
 
-    // The structure types whose payload is a pointer.
-    private static readonly HashSet<string> PointerTypes =
+    private const string RecordTypes = "https://gedcom.io/terms/v7/record-";
+
+    // The substructures that 7.0 requires (cardinalities.tsv), after the type of the structure they are under.
+    private static readonly HashSet<string> RequiredSubstructures =
     [
-        "ADOP-FAMC", "ALIA", "ANCI", "ASSO", "CHIL", "DESI", "FAM-HUSB", "FAM-WIFE", "FAMC", "FAMS", "INDI-FAMC", "OBJE", "REPO", "SNOTE", "SOUR", "SUBM",
+        "ASSO ROLE", "CHAN DATE", "CREA DATE", "FAM-EVEN TYPE", "FAM-FACT TYPE", "FILE FORM", "FILE-TRAN FORM", "GEDC VERS", "HEAD GEDC", "HEAD-PLAC FORM",
+        "HUSB AGE", "IDNO TYPE", "INDI-EVEN TYPE", "INDI-FACT TYPE", "MAP LATI", "MAP LONG", "NAME-TRAN LANG", "PLAC-TRAN LANG", "SLGC FAMC", "WIFE AGE",
+        "ord-STAT DATE", "record-OBJE FILE", "record-REPO NAME", "record-SUBM NAME",
+    ];
+
+    // The tags 7.0 doesn't have, or not in every place 5.5.1 programs write them, that Gedcom7Migration writes another way.
+    private static readonly HashSet<string> MigratedTags = ["AFN", "FONE", "MRCI", "NMR", "PHRASE", "QUAY", "RELA", "RFN", "RIN", "ROMN"];
+
+    // The structure types whose payload is a pointer, with the tag of the records they point to (payloads.tsv).
+    private static readonly Dictionary<string, string> PointerTargets = new(StringComparer.Ordinal)
+    {
+        ["ADOP-FAMC"] = "FAM",
+        ["ALIA"] = "INDI",
+        ["ANCI"] = "SUBM",
+        ["ASSO"] = "INDI",
+        ["CHIL"] = "INDI",
+        ["DESI"] = "SUBM",
+        ["FAM-HUSB"] = "INDI",
+        ["FAM-WIFE"] = "INDI",
+        ["FAMC"] = "FAM",
+        ["FAMS"] = "FAM",
+        ["INDI-FAMC"] = "FAM",
+        ["OBJE"] = "OBJE",
+        ["REPO"] = "REPO",
+        ["SNOTE"] = "SNOTE",
+        ["SOUR"] = "SOUR",
+        ["SUBM"] = "SUBM",
+    };
+
+    // The structure types that have no payload (payloads.tsv).
+    private static readonly HashSet<string> TypesWithoutPayload =
+    [
+        "BAPL", "CHAN", "CONL", "CREA", "CROP", "DATA", "ENDL", "GEDC", "HEAD-PLAC", "HUSB", "INIL", "MAP", "SCHMA", "SLGC", "SLGS", "SOUR-DATA", "WIFE",
     ];
 
     private static readonly Dictionary<string, Dictionary<string, (string Type, bool IsRepeatable)>> SubstructuresByType = Groups
@@ -147,14 +181,29 @@ internal static class Gedcom7Grammar
 
     /// <summary>
     /// Gives, in place, each structure that 7.0 doesn't have where it is an extension tag, such as <c>_FOO</c> for FOO.
-    /// What is under an extension structure is left alone, as the extension defines it.
+    /// So is one that points to another kind of record than 7.0 has there, and one without what 7.0 requires under it, such
+    /// as a MAP with no coordinates. What is under an extension structure is left alone, as the extension defines it, but
+    /// for the characters of its tags.
     /// </summary>
     /// <param name="header">The header.</param>
     /// <param name="records">The records.</param>
     public static void MakeValid(Gedcom7Node header, List<Gedcom7Node> records)
     {
+        // A file may write a standard record under a tag of its own, which its SCHMA gives the record type of
+        // (gedcom-1-hierarchical-container-format.md, Extensions).
+        var standardTags = header.Children.Where(child => child.Tag == "SCHMA")
+            .SelectMany(schema => schema.Children)
+            .Select(definition => definition.Payload.Split(' ', 2))
+            .Where(definition => definition.Length > 1 && definition[1].StartsWith(RecordTypes, StringComparison.Ordinal))
+            .DistinctBy(definition => definition[0])
+            .ToDictionary(definition => definition[0], definition => definition[1][RecordTypes.Length..], StringComparer.Ordinal);
+
+        var tags = records.Where(record => record.Xref.Length > 0)
+            .DistinctBy(record => record.Xref)
+            .ToDictionary(record => $"@{record.Xref}@", record => standardTags.GetValueOrDefault(record.Tag, record.Tag), StringComparer.Ordinal);
+
         // The writer leaves out the header lines that only 5.5.1 has, such as CHAR.
-        MakeValid(header, "HEAD", isLeavingUnknown: true);
+        MakeValid(header, "HEAD", tags, isLeavingUnknown: true);
 
         foreach (var record in records.Where(record => !record.Tag.StartsWith('_')))
         {
@@ -162,23 +211,29 @@ internal static class Gedcom7Grammar
 
             if (SubstructuresByType.ContainsKey(type))
             {
-                MakeValid(record, type, isLeavingUnknown: false);
+                MakeValid(record, type, tags, isLeavingUnknown: false);
             }
             else
             {
                 record.Tag = GedcomCustomTag.ExtensionTag(record.Tag);
             }
         }
+
+        foreach (var structure in records.Prepend(header))
+        {
+            MakeTagsValid(structure);
+        }
     }
 
     /// <summary>
-    /// Makes each second structure that 7.0 allows only one of an extension structure, in place, before the record's lines
-    /// are written as 7.0 has them. It then keeps its text as read, as an extension structure's isn't changed.
+    /// Makes each structure that 7.0 doesn't have where it is an extension structure, in place, before the record's lines
+    /// are written as 7.0 has them: one with a tag 7.0 doesn't have there, a second where it has one, and one with text
+    /// where it has a pointer. It then keeps its text and lines as read, as an extension structure's aren't changed.
     /// </summary>
     /// <param name="record">The record.</param>
-    public static void SetAsideRepeats(Gedcom7Node record)
+    public static void SetAsideMisfits(Gedcom7Node record)
     {
-        SetAsideRepeats(record, $"record-{record.Tag}");
+        SetAsideMisfits(record, $"record-{record.Tag}");
     }
 
     /// <summary>
@@ -192,16 +247,37 @@ internal static class Gedcom7Grammar
     }
 
     /// <summary>
-    /// Checks whether a structure type's payload is a pointer.
+    /// Checks whether 7.0 requires a substructure.
     /// </summary>
-    /// <param name="type">The type, as the end of its URI, such as <c>FAM-HUSB</c>.</param>
-    /// <returns>True for a pointer.</returns>
-    internal static bool IsPointer(string type)
+    /// <param name="type">The type of the structure, as the end of its URI, such as <c>MAP</c>.</param>
+    /// <param name="tag">The substructure's tag.</param>
+    /// <returns>True if there must be one.</returns>
+    internal static bool IsRequired(string type, string tag)
     {
-        return PointerTypes.Contains(type);
+        return RequiredSubstructures.Contains($"{type} {tag}");
     }
 
-    private static void SetAsideRepeats(Gedcom7Node node, string type)
+    /// <summary>
+    /// Gives the tag of the records a structure type points to.
+    /// </summary>
+    /// <param name="type">The type, as the end of its URI, such as <c>FAM-HUSB</c>.</param>
+    /// <returns>The tag, such as INDI, or null if the type's payload isn't a pointer.</returns>
+    internal static string PointerTarget(string type)
+    {
+        return PointerTargets.GetValueOrDefault(type);
+    }
+
+    /// <summary>
+    /// Checks whether a structure type has a payload.
+    /// </summary>
+    /// <param name="type">The type, as the end of its URI, such as <c>MAP</c>.</param>
+    /// <returns>False if it only has substructures.</returns>
+    internal static bool HasPayload(string type)
+    {
+        return !TypesWithoutPayload.Contains(type);
+    }
+
+    private static void SetAsideMisfits(Gedcom7Node node, string type)
     {
         var substructures = SubstructuresOf(type);
         var tagsSeen = new HashSet<string>(StringComparer.Ordinal);
@@ -210,21 +286,24 @@ internal static class Gedcom7Grammar
         {
             if (!substructures.TryGetValue(child.Tag, out var substructure))
             {
+                child.Tag = MigratedTags.Contains(child.Tag) ? child.Tag : GedcomCustomTag.ExtensionTag(child.Tag);
                 continue;
             }
 
-            if (!tagsSeen.Add(child.Tag) && !substructure.IsRepeatable)
+            var isTextForPointer = PointerTarget(substructure.Type) != null && !child.HoldsPointer;
+
+            if (isTextForPointer || (!tagsSeen.Add(child.Tag) && !substructure.IsRepeatable))
             {
                 child.Tag = GedcomCustomTag.ExtensionTag(child.Tag);
             }
             else
             {
-                SetAsideRepeats(child, substructure.Type);
+                SetAsideMisfits(child, substructure.Type);
             }
         }
     }
 
-    private static void MakeValid(Gedcom7Node node, string type, bool isLeavingUnknown)
+    private static void MakeValid(Gedcom7Node node, string type, Dictionary<string, string> recordTags, bool isLeavingUnknown)
     {
         var substructures = SubstructuresOf(type);
         var tagsSeen = new HashSet<string>(StringComparer.Ordinal);
@@ -237,18 +316,66 @@ internal static class Gedcom7Grammar
                 continue;
             }
 
-            var isOneTooMany = !tagsSeen.Add(child.Tag) && !substructure.IsRepeatable;
-            var isTextForPointer = IsPointer(substructure.Type) && !Gedcom7Node.IsPointer(child.Payload);
+            var target = PointerTarget(substructure.Type);
+            var isMisdirected = target != null && !IsPointerTo(target, child, recordTags);
 
-            if (isOneTooMany || isTextForPointer)
+            if (!isMisdirected)
+            {
+                MakePayloadValid(child, substructure.Type);
+                MakeValid(child, substructure.Type, recordTags, isLeavingUnknown: false);
+            }
+
+            var isIncomplete = SubstructuresOf(substructure.Type).Keys.Any(tag => IsRequired(substructure.Type, tag) && !child.Children.Exists(under => under.Tag == tag));
+
+            if (isMisdirected || isIncomplete || (!tagsSeen.Add(child.Tag) && !substructure.IsRepeatable))
             {
                 child.Tag = GedcomCustomTag.ExtensionTag(child.Tag);
             }
-            else
-            {
-                MakeValid(child, substructure.Type, isLeavingUnknown: false);
-            }
         }
+
+        // SLGC FAMC {1:1}. Which family the child was sealed to isn't known, so it is the pointer to nothing.
+        if (type == "SLGC" && !node.Children.Exists(child => child.Tag == "FAMC"))
+        {
+            node.Children.Add(new Gedcom7Node("FAMC", $"@{GedcomParser.VoidXref}@") { HoldsPointer = true });
+        }
+    }
+
+    private static bool IsPointerTo(string tag, Gedcom7Node node, Dictionary<string, string> recordTags)
+    {
+        return Gedcom7Node.IsPointer(node.Payload)
+            && (node.Payload == $"@{GedcomParser.VoidXref}@" || recordTags.GetValueOrDefault(node.Payload) == tag);
+    }
+
+    // Text where 7.0 has none goes under the structure, as an extension structure. A date where 7.0 has only a date period
+    // (type-Date#period), such as FROM 1900 TO 1910, goes in the PHRASE it may have.
+    private static void MakePayloadValid(Gedcom7Node node, string type)
+    {
+        var hasPayload = node.Payload.Trim().Length > 0;
+
+        if (!HasPayload(type))
+        {
+            if (hasPayload)
+            {
+                node.Children.Insert(0, new Gedcom7Node(GedcomCustomTag.ExtensionTag(node.Tag), node.Payload) { HoldsPointer = node.HoldsPointer });
+            }
+
+            node.Payload = string.Empty;
+            node.HoldsPointer = false;
+        }
+        else if (type is "DATA-EVEN-DATE" or "NO-DATE" && hasPayload && node.Payload.Split(' ')[0] is not ("FROM" or "TO"))
+        {
+            node.AddPhrase(node.Payload);
+            node.Payload = string.Empty;
+        }
+    }
+
+    // A tag has only upper-case letters, digits and underscores, and starts with a letter, or with an underscore that isn't
+    // all of it (grammar.abnf, Tag). 5.5.1 lets a program write its own tags in lower case.
+    private static void MakeTagsValid(Gedcom7Node node)
+    {
+        var tag = string.Concat(node.Tag.ToUpperInvariant().Select(character => Gedcom7Xrefs.IsTagChar(character) ? character : '_'));
+        node.Tag = char.IsAsciiDigit(tag[0]) || tag == "_" ? $"_{tag}" : tag;
+        node.Children.ForEach(MakeTagsValid);
     }
 
     private static string Tag(string substructure)

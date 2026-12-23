@@ -51,6 +51,11 @@ public enum GedcomLineChange
     GivenCustomLine,
 
     /// <summary>
+    /// The line has no value, and one with a custom tag under it.
+    /// </summary>
+    EmptiedAndGivenCustomLine,
+
+    /// <summary>
     /// The line has a NOTE under it.
     /// </summary>
     GivenNote,

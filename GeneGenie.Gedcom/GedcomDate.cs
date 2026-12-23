@@ -151,6 +151,12 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
     }
 
     /// <summary>
+    /// Gets a value indicating whether the date was read with an escape for a calendar that GEDCOM 5.5.1 doesn't have, such as
+    /// <c>@#DISLAMIC@</c>, so it is kept as text.
+    /// </summary>
+    internal bool HasUnknownCalendar { get; private set; }
+
+    /// <summary>
     /// Gets or sets the date period.
     /// </summary>
     public GedcomDatePeriod DatePeriod
@@ -749,6 +755,17 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
         // Set after DateType, whose setter clears it.
         isGregorianNamed = wholeDateCalendar == "DGREGORIAN";
 
+        // An escape that names a calendar 5.5.1 doesn't have, such as @#DISLAMIC@, stays in the text, as the date means
+        // nothing without it.
+        HasUnknownCalendar = CalendarEscapes().Matches(inputDate).Any(match => EscapeOf(match.Groups[1].Value) == null);
+
+        if (HasUnknownCalendar)
+        {
+            DateType = GedcomDateType.Unknown;
+            calendarInText = true;
+            textWithoutCalendar = Gedcom7CalendarsAsEscapes(inputDate);
+        }
+
         // GEDCOM 7 can name a calendar, month or epoch with an extension tag, as in _CALENDAR 8 _MONTH 190 _EPOCH.
         // The library can't convert such a date. A date that starts with one, and names no other calendar, is in an
         // extension calendar, which stays in the text.
@@ -767,7 +784,7 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
         partsParsed2 = 0;
 
         Date1 = dataString;
-        var calendar = hasExtensionTag ? null : CalendarOf(DateType);
+        var calendar = hasExtensionTag || HasUnknownCalendar ? null : CalendarOf(DateType);
         var calendar2 = CalendarOf(DateTypeOf(secondCalendar ?? wholeDateCalendar));
 
         if (calendar == null)
@@ -966,9 +983,9 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
         {
             var end = text.IndexOf('@', 2);
 
-            if (end != -1)
+            if (end != -1 && EscapeOf(text[2..end]) is string escapeName)
             {
-                return (text[2..end].ToUpperInvariant(), text[(end + 1)..].TrimStart());
+                return (escapeName, text[(end + 1)..].TrimStart());
             }
         }
 
@@ -989,13 +1006,13 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
     {
         var match = SecondDateCalendar().Match(text);
 
-        if (!match.Success)
+        if (!match.Success || EscapeOf(match.Groups[2].Value) is not string escapeName)
         {
             return (null, text);
         }
 
         var rest = text[..match.Index] + match.Groups[1].Value + " " + text[(match.Index + match.Length)..];
-        return (match.Groups[2].Value.ToUpperInvariant(), rest);
+        return (escapeName, rest);
     }
 
     // Writes each GEDCOM 7 calendar name that follows a date keyword as the GEDCOM 5.5.1 escape, as
@@ -1014,6 +1031,21 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
         });
 
         return date + phrase;
+    }
+
+    // The 5.5.1 name of the calendar in an escape, or null if 5.5.1 has none by that name. Some programs leave out the D that
+    // starts each name, or the R of the French one.
+    private static string EscapeOf(string name)
+    {
+        var word = name.Trim().ToUpperInvariant();
+        word = word.StartsWith('D') ? word[1..].TrimStart() : word;
+
+        return word switch
+        {
+            "FRENCH" or "FRENCH R" => "DFRENCH R",
+            "GREGORIAN" or "HEBREW" or "JULIAN" or "ROMAN" or "UNKNOWN" => $"D{word}",
+            _ => null,
+        };
     }
 
     // The calendar a GEDCOM 5.5.1 escape name, such as DJULIAN, names. A date that names none is Gregorian.
@@ -1058,7 +1090,7 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
     }
 
     // The calendar escape after AND or TO that starts the second date of a period or range.
-    [GeneratedRegex(@"\b(AND|TO) +@#(D[^@]*)@ *", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(AND|TO) +@#([^@]*)@ *", RegexOptions.IgnoreCase)]
     private static partial Regex SecondDateCalendar();
 
     // A GEDCOM 7 extension tag, such as _MONTH, as a word of a date.
@@ -1080,8 +1112,12 @@ public partial class GedcomDate : GedcomRecord, IComparable, IComparable<GedcomD
         return CalendarEscapeOrAtSign().Replace(dateText, match => match.Length > 1 ? match.Value : "@@");
     }
 
+    // A calendar escape, with the name in it.
+    [GeneratedRegex("@#([^@]*)@")]
+    private static partial Regex CalendarEscapes();
+
     // A calendar escape such as @#DJULIAN@, or an at sign on its own.
-    [GeneratedRegex("@#D[^@]*@|@")]
+    [GeneratedRegex("@#[A-Za-z][^@]*@|@")]
     private static partial Regex CalendarEscapeOrAtSign();
 
     // GEDCOM 7.0's epoch after a year, as in 1042 BCE, outside the bracketed phrase of a date such as INT 1042 BCE

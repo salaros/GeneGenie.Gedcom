@@ -151,7 +151,7 @@ internal static partial class Gedcom7MultimediaFiles
     /// </summary>
     /// <param name="path">A 5.5.1 path, such as d:\Media\scan.jpg, or a URL.</param>
     /// <returns>
-    /// The URL. A URL with a scheme is kept. An absolute path becomes a file URL in RFC 8089's form, such as
+    /// The URL. A URL with a scheme is kept, with any spaces in it percent-encoded. An absolute path becomes a file URL in RFC 8089's form, such as
     /// file:///d:/Media/scan.jpg, and a relative path a relative URL with slashes. A character a URL can't hold is
     /// percent-encoded, and an existing percent-encoded byte is kept, so a URL read from a 7.0 file is unchanged.
     /// </returns>
@@ -159,9 +159,14 @@ internal static partial class Gedcom7MultimediaFiles
     {
         var trimmed = path.Trim();
 
-        if (trimmed.Length == 0 || UrlScheme().IsMatch(trimmed))
+        if (trimmed.Length == 0)
         {
             return path;
+        }
+
+        if (UrlScheme().IsMatch(trimmed))
+        {
+            return Whitespace().Replace(trimmed, space => $"%{(int)space.Value[0]:X2}");
         }
 
         var slashed = trimmed.Replace('\\', '/');
@@ -214,6 +219,9 @@ internal static partial class Gedcom7MultimediaFiles
     // A URL scheme (RFC 3986 section 3.1), such as https: or file:. A single letter before the colon is a drive letter.
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9+.-]+:")]
     private static partial Regex UrlScheme();
+
+    [GeneratedRegex(@"[ \t\r\n]")]
+    private static partial Regex Whitespace();
 
     [GeneratedRegex("^[A-Za-z]:")]
     private static partial Regex DriveLetter();

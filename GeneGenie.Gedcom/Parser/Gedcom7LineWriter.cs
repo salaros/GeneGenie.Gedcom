@@ -15,6 +15,13 @@ internal sealed class Gedcom7LineWriter(Stream stream) : IDisposable
     // but the HUSB and WIFE under a family event have no payload.
     private static readonly HashSet<string> PointerTags = ["ALIA", "ANCI", "ASSO", "CHIL", "DESI", "FAMC", "FAMS", "OBJE", "REPO", "SNOTE", "SOUR", "SUBM"];
 
+    // The characters 7.0 bans (grammar.abnf, banned), except a line feed, which is where a payload has a new line, and
+    // surrogates that aren't in pairs, which the encoding replaces.
+    private static readonly SearchValues<char> BannedCharacters = SearchValues.Create(
+        [.. Enumerable.Range(0, 0xA0).Where(code => code is < 0x20 or >= 0x7F && (char)code is not ('\t' or '\n')).Select(code => (char)code), '\uFFFE', '\uFFFF']);
+
+    private static readonly Encoding Windows1252 = CodePagesEncodingProvider.Instance.GetEncoding(1252);
+
     private readonly StreamWriter writer = new(stream, new UTF8Encoding(false), bufferSize: -1, leaveOpen: true) { NewLine = "\n" };
 
     /// <summary>
@@ -88,10 +95,30 @@ internal sealed class Gedcom7LineWriter(Stream stream) : IDisposable
         return parentTag.StartsWith('_') ? parentTag : tag;
     }
 
+    // The control characters from U+0080 to U+009F are mostly from a program that took Windows-1252 text for Latin-1, so
+    // they are written as the letters they were, such as an apostrophe for U+0092.
+    private static string WithoutBannedCharacters(string text)
+    {
+        const char FirstOfWindows1252 = '\u0080';
+        const char LastOfWindows1252 = '\u009F';
+        const char Replacement = '\uFFFD';
+
+        if (!text.AsSpan().ContainsAny(BannedCharacters))
+        {
+            return text;
+        }
+
+        return string.Concat(text.Select(character =>
+        {
+            var letter = character is >= FirstOfWindows1252 and <= LastOfWindows1252 ? Windows1252.GetString([(byte)character])[0] : character;
+            return BannedCharacters.Contains(letter) ? Replacement : letter;
+        }));
+    }
+
     private void Structure(int level, Gedcom7Node node, string parentTag)
     {
         var xref = node.Xref.Length > 0 ? $"@{node.Xref}@ " : string.Empty;
-        var payload = node.Payload;
+        var payload = WithoutBannedCharacters(node.Payload);
         var isPointer = level > 0 && node.HoldsPointer && IsPointerStructure(parentTag, node.Tag);
 
         if (payload.StartsWith('@') && !isPointer)

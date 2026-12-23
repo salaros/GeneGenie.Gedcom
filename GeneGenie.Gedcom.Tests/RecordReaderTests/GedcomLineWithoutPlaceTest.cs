@@ -40,6 +40,35 @@ public sealed class GedcomLineWithoutPlaceTest : IDisposable
     [InlineData("0 @I1@ INDI|1 BIRT Y|2 DATE 1900|2 DATE 1901", "1 BIRT Y|2 DATE 1900|2 DATE 1901")]
     [InlineData("0 @M1@ OBJE|1 FILE a.jpg|2 FORM jpg|2 _PRIM N", "1 FILE a.jpg|2 FORM jpg|2 _PRIM N")]
     [InlineData("0 @S1@ SOUR|1 DATA|2 EVEN|3 DATE FROM 1900 TO 1901", "2 EVEN|3 DATE FROM 1900 TO 1901")]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 NOTE x|3 CHAN|4 DATE 1 JAN 2000|4 SOUR @S1@|0 @S1@ SOUR", "1 CHAN|2 DATE 1 JAN 2000|2 SOUR @S1@")]
+    [InlineData("0 @I1@ INDI|1 OBJE|2 FILE a|2 CHAN|3 DATE 1 JAN 2000|3 SOUR @S1@|0 @S1@ SOUR", "1 CHAN|2 DATE 1 JAN 2000|2 SOUR @S1@")]
+    [InlineData("0 @I1@ INDI|1 NAME Earl /Grey/|2 GIVN Earl|2 NPFX Earl", "1 NAME Earl /Grey/|2 NPFX Earl|2 GIVN Earl|2 NICK|2 SPFX|2 SURN Grey|2 NSFX")]
+    [InlineData("0 @I1@ INDI|1 DEAT|2 DATE|2 DATE 3 MAR 1950|2 PLAC London", "1 DEAT|2 DATE 3 MAR 1950|2 PLAC London")]
+    [InlineData("0 @F1@ FAM|1 SLGS|2 DATE|2 DATE 3 MAR 1950", "1 SLGS|2 DATE 3 MAR 1950")]
+    [InlineData("0 @S1@ SOUR|1 DATA|2 EVEN BIRT|3 DATE|3 DATE FROM 1900 TO 1901", "2 EVEN BIRT|3 DATE FROM 1900 TO 1901")]
+    [InlineData("0 @I1@ INDI|1 SOUR @S1@|2 DATA|3 DATE|3 DATE 17 JAN 1900|0 @S1@ SOUR", "2 DATA|3 DATE 17 JAN 1900")]
+    [InlineData("0 @I1@ INDI|1 SOUR @S1@|2 EVEN BIRT|3 DATE 1 JAN 1900|3 TEXT told|2 DATA|3 DATE 2 FEB 1901|0 @S1@ SOUR", "2 EVEN BIRT|3 DATE 1 JAN 1900|3 TEXT told")]
+    [InlineData("0 @I1@ INDI|1 SOUR @S1@|2 PAGE 5|3 DATE 1905|0 @S1@ SOUR", "2 PAGE 5|3 DATE 1905")]
+    [InlineData("0 @S1@ SOUR|1 TITL a|2 _X x|2 CONT b", "1 TITL a|2 CONT b|2 _X x")]
+    [InlineData("0 @R1@ REPO|1 NAME r|1 ADDR a|2 _X x|2 CONT b", "1 ADDR a|2 CONT b|2 _X x")]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 ADDR a|3 _X x|3 CONT b|3 CITY c", "2 ADDR a|3 CONT b|3 _X x|3 CITY c")]
+    [InlineData("0 @I1@ INDI|1 _HEIG 180|2 TYPE cm", "1 FACT Height|2 TYPE 180|2 TYPE cm")]
+    [InlineData("0 @I1@ INDI|1 _MILT US Army|2 TYPE foo", "1 EVEN Military Service|2 TYPE US Army|2 TYPE foo")]
+    [InlineData("0 @I1@ INDI|1 REFN a|1 REFN b|2 CHAN|3 DATE 13 MAY 1925|4 TIME 06:09:19", "1 REFN b|2 CHAN|3 DATE 13 MAY 1925|4 TIME 06:09:19")]
+    [InlineData("0 @M1@ OBJE|1 FILE a|1 RESN privacy", "1 RESN privacy")]
+    [InlineData("0 @S1@ SOUR|1 TEXT|2 CONT first|2 CONT second", "1 TEXT|2 CONT first|2 CONT second")]
+    [InlineData("0 @S1@ SOUR|1 AUTH|2 CONC Ann", "1 AUTH Ann")]
+    [InlineData("0 @S1@ SOUR|1 PUBL|2 CONT p", "1 PUBL|2 CONT p")]
+    [InlineData("0 @S1@ SOUR|1 TITL|2 CONT x|1 TITL y", "0 @S1@ SOUR|1 TITL|2 CONT x|1 TITL y")]
+    [InlineData("0 @R1@ REPO|1 NAME r|1 CHAN|2 DATE 13 JUN 2001|2 NOTE @N1@|1 NOTE own text|2 CHAN|3 DATE 21 JUN 2010|0 @N1@ NOTE checked", "0 @R1@ REPO|1 CHAN|2 DATE 21 JUN 2010|2 NOTE @N1@|1 NOTE @NOTE1@|1 NAME r")]
+    [InlineData("0 @F1@ FAM|1 CHIL @I1@|2 _FREL Step|1 CHIL @I1@|0 @I1@ INDI|1 FAMC @F1@", "0 @F1@ FAM|1 CHIL @I1@|2 _FREL Step|1 CHIL @I1@")]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 DATE @#DISLAMIC@ 5 JAN 1400", "1 BIRT|2 DATE @#DISLAMIC@ 5 JAN 1400")]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 DATE FROM 1700 TO @#DSWEDISH@ 30 FEB 1712", "1 BIRT|2 DATE FROM 1700 TO @#DSWEDISH@ 30 FEB 1712")]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 DATE @#JULIAN@ 5 JAN 1700", "1 BIRT|2 DATE @#DJULIAN@ 5 JAN 1700")]
+    [InlineData("0 @S1@ SOUR|1 TITL|2 _FOO a", "1 TITL|2 _FOO a")]
+    [InlineData("0 @I1@ INDI|1 FAMC @F1@|2 PEDI|3 _FOO a|0 @F1@ FAM|1 CHIL @I1@", "1 FAMC @F1@|2 PEDI|3 _FOO a")]
+    [InlineData("0 @I1@ INDI|1 SOUR @S1@|2 PAGE|3 _FOO a|0 @S1@ SOUR", "1 SOUR @S1@|2 PAGE|3 _FOO a")]
+    [InlineData("0 @S1@ SOUR|1 REPO @R1@|2 CALN 1|3 MEDI Scrapbook|2 CALN 2|3 MEDI Tablet|0 @R1@ REPO|1 NAME r", "2 CALN 2|3 MEDI Tablet")]
     public void Kept_line_is_written_back(string recordLines, string expected)
     {
         var expectedLines = expected.Split('|');
@@ -67,6 +96,13 @@ public sealed class GedcomLineWithoutPlaceTest : IDisposable
     [InlineData("0 @S1@ SOUR|1 REFN 5|2 NOTE x", GedcomReaderWarningCode.UnknownTag)]
     [InlineData("0 @I1@ INDI|1 _UID 1234|2 FOO x", GedcomReaderWarningCode.UnknownTag)]
     [InlineData("0 @S1@ SOUR text", GedcomReaderWarningCode.InvalidValue)]
+    [InlineData("0 @I1@ INDI|1 SOUR @S1@|2 EVEN BIRT|3 DATE 1 JAN 1900|0 @S1@ SOUR", GedcomReaderWarningCode.UnknownTagKept)]
+    [InlineData("0 @I1@ INDI|1 SOUR @S1@|2 QUAY 2|3 DATE 1905|0 @S1@ SOUR", GedcomReaderWarningCode.UnknownTag)]
+    [InlineData("0 @R1@ REPO|1 NAME r|1 NOTE a|2 OBJE cc|3 FILE d", GedcomReaderWarningCode.UnknownTagKept)]
+    [InlineData("0 @I1@ INDI|1 FOO @I1@", GedcomReaderWarningCode.UnknownTagKept)]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 DATE @#DISLAMIC@ 5 JAN 1400", GedcomReaderWarningCode.InvalidValue)]
+    [InlineData("0 @I1@ INDI|1 BIRT|2 ADDR a|3 CITY|4 _FOO x", GedcomReaderWarningCode.UnknownTag)]
+    [InlineData("0 @S1@ SOUR|1 DATA|2 AGNC|3 _FOO b", GedcomReaderWarningCode.UnknownTag)]
     public void Line_that_is_not_read_is_reported(string recordLines, GedcomReaderWarningCode code)
     {
         var reader = Read(recordLines);
@@ -93,6 +129,19 @@ public sealed class GedcomLineWithoutPlaceTest : IDisposable
         var reader = Read(recordLines);
 
         Assert.Empty(reader.Warnings);
+    }
+
+    /// <summary>
+    /// A warning says why a line isn't read, and a tag that GEDCOM doesn't have is said to be unknown whatever its value.
+    /// </summary>
+    [Fact]
+    public void Unknown_tag_with_a_pointer_is_reported_as_unknown()
+    {
+        var reader = Read("0 @I1@ INDI|1 WIVE @I1@");
+
+        var message = reader.Warnings.Single().Message;
+
+        Assert.StartsWith("The reader doesn't read WIVE here", message);
     }
 
     /// <summary>

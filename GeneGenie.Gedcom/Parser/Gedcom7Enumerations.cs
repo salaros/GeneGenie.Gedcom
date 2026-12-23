@@ -11,6 +11,7 @@ namespace GeneGenie.Gedcom.Parser;
 /// </summary>
 internal static partial class Gedcom7Enumerations
 {
+    private const string GenericEvent = "EVEN";
     private const string Other = "OTHER";
 
     // The names the migration guide maps to ROLE values (RELA: Witness becomes WITN).
@@ -82,7 +83,7 @@ internal static partial class Gedcom7Enumerations
     // NOTE beside them has the text. The other sets without OTHER have no PHRASE either, so their structure is replaced by
     // a NOTE.
     private static readonly Enumeration Adoptions = new(["HUSB", "WIFE", "BOTH"], "BOTH");
-    private static readonly Enumeration CitedEvents = new(EventsAndAttributes, "EVEN") { Renames = EventNames, TakesFirstOfList = true };
+    private static readonly Enumeration CitedEvents = new(EventsAndAttributes, GenericEvent) { Renames = EventNames, TakesFirstOfList = true };
     private static readonly Enumeration ChildStatuses = new(["CHALLENGED", "DISPROVEN", "PROVEN"], Unlisted: null);
     private static readonly Enumeration EventsNotHappened = new(Events, Unlisted: null);
     private static readonly Enumeration Media = new(
@@ -100,7 +101,7 @@ internal static partial class Gedcom7Enumerations
 
     private static readonly Enumeration Pedigrees = new(["ADOPTED", "BIRTH", "FOSTER", "SEALING", Other], Other);
     private static readonly Enumeration Qualities = new(["0", "1", "2", "3"], Unlisted: null);
-    private static readonly Enumeration RecordedEvents = new(EventsAndAttributes, "EVEN")
+    private static readonly Enumeration RecordedEvents = new(EventsAndAttributes, GenericEvent)
     {
         IsList = true,
         IsNotedBeside = true,
@@ -257,9 +258,12 @@ internal static partial class Gedcom7Enumerations
             var text = structure.Payload.Trim();
             var values = IsList ? Items(text) : [text];
 
-            // An empty payload has no text to keep, and the structure may hold more, such as DATA.EVEN's DATE.
+            // An enumeration has no empty value (grammar.abnf, Enum), and one can't be made up for the lines under the structure,
+            // such as DATA.EVEN's DATE, except for EVEN, an event of any kind.
             if (values.All(value => value.Length == 0))
             {
+                structure.Payload = Unlisted == GenericEvent ? GenericEvent : string.Empty;
+                structure.Tag = Unlisted == GenericEvent ? structure.Tag : GedcomCustomTag.ExtensionTag(structure.Tag);
                 return structure;
             }
 

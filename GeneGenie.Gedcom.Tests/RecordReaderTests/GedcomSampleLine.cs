@@ -20,6 +20,7 @@ public sealed class GedcomSampleLine(int number, string xref, string tag, string
 
     private const int WindowsLatin1 = 1252;
     private const int IbmPc = 437;
+    private const int Macintosh = 10000;
 
     /// <summary>
     /// Gets the lines under this one, without its CONC and CONT lines.
@@ -85,8 +86,13 @@ public sealed class GedcomSampleLine(int number, string xref, string tag, string
         else if (!isAnsel)
         {
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-            var isIbmPc = text.Contains("1 CHAR IBMPC", StringComparison.Ordinal);
-            text = Encoding.GetEncoding(isIbmPc ? IbmPc : WindowsLatin1).GetString(bytes);
+            var codePage = Regex.Match(text, "1 CHAR (IBMPC|MACINTOSH)").Groups[1].Value switch
+            {
+                "IBMPC" => IbmPc,
+                "MACINTOSH" => Macintosh,
+                _ => WindowsLatin1,
+            };
+            text = Encoding.GetEncoding(codePage).GetString(bytes);
         }
 
         return (Regex.Split(text, "\r\n|\n\r|\r|\n"), isAnsel);
@@ -139,10 +145,11 @@ public sealed class GedcomSampleLine(int number, string xref, string tag, string
     }
 
     // ANSEL writes the accents before their letter, as bytes from E0 up. A test can see from this that they are there, and
-    // on which letter, but not that they are the right ones.
+    // on which letter, but not that they are the right ones. CD and CE are GEDCOM's own, an e and an o in the middle of a line.
     private static string AnselText(string value)
     {
-        var withAccentsAfter = Regex.Replace(value, "([\xE0-\xFF]+)(.?)", $"$2{AnselCharacter}");
+        var withMidlineLetters = value.Replace('\xCD', 'e').Replace('\xCE', 'o');
+        var withAccentsAfter = Regex.Replace(withMidlineLetters, "([\xE0-\xFF]+)(.?)", $"$2{AnselCharacter}");
         return Regex.Replace(withAccentsAfter, "[\xA1-\xDF]+", AnselCharacter);
     }
 
