@@ -311,7 +311,7 @@ public class GedcomSpouseSealingRecord : GedcomRecord, IComparable, IComparable<
         if (!string.IsNullOrEmpty(Description))
         {
             tw.Write(" ");
-            tw.Write(Description);
+            tw.Write(Util.LineText(Description, Level));
         }
 
         if (date != null)
@@ -335,7 +335,7 @@ public class GedcomSpouseSealingRecord : GedcomRecord, IComparable, IComparable<
             tw.WriteLine();
             tw.Write(levelPlusOne);
             tw.Write(" TEMP ");
-            tw.Write(templeCode);
+            tw.Write(Util.LineText(templeCode, Level + 1));
         }
 
         var isForGedcom7Writer = tw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
@@ -359,6 +359,8 @@ public class GedcomSpouseSealingRecord : GedcomRecord, IComparable, IComparable<
         OutputGedcom7LinesUnder(tw, ExtensionValueName("STAT"), status, Level + 1);
 
         OutputStandard(tw);
+
+        OutputLinesWrittenLast(tw, Level + 1);
     }
 
     /// <summary>

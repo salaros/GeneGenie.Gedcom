@@ -112,6 +112,13 @@ internal static partial class Gedcom7Migration
             }
 
             RemoveEmptyStructures(record);
+
+            if (record.Tag == "FAM")
+            {
+                MigratePartners(record);
+            }
+
+            Gedcom7Grammar.SetAsideRepeats(record);
             MigrateCivilMarriages(record);
             Gedcom7RequiredStructures.AddToRecord(record);
             MigrateSubstructures(record, sourceSystem, isReadFromGedcom7);
@@ -129,6 +136,7 @@ internal static partial class Gedcom7Migration
     public static void MigrateHeader(Gedcom7Node header, string sourceSystem, bool isReadFromGedcom7)
     {
         RemoveEmptyStructures(header);
+        MigrateHeaderPlace(header);
         MigrateLanguages(header);
         RenameSharedNotes(header);
 
@@ -149,6 +157,38 @@ internal static partial class Gedcom7Migration
             foreach (var date in data.Children.Where(child => child.Tag == "DATE"))
             {
                 MigrateDate(date, isExact: true, isReadFromGedcom7);
+            }
+        }
+    }
+
+    // HEAD.PLAC has no payload in 7.0 but needs a FORM (payloads.tsv, cardinalities.tsv), so a value becomes the FORM when
+    // there is none.
+    private static void MigrateHeaderPlace(Gedcom7Node header)
+    {
+        foreach (var place in header.Children.Where(child => child.Tag == "PLAC"))
+        {
+            if (place.Payload.Trim().Length > 0 && !place.Children.Exists(child => child.Tag == "FORM"))
+            {
+                place.Children.Insert(0, new Gedcom7Node("FORM", place.Payload));
+            }
+
+            place.Payload = string.Empty;
+        }
+
+        header.Children.RemoveAll(child => child.Tag == "PLAC" && !child.Children.Exists(form => form.Tag == "FORM"));
+    }
+
+    // 5.5.1 programs write two men or two women as two HUSB or two WIFE lines. FamilySearch's same-sex-marriage.ged has one
+    // of each for two men, so the second takes the place that is free.
+    private static void MigratePartners(Gedcom7Node family)
+    {
+        foreach (var (tag, other) in new[] { ("HUSB", "WIFE"), ("WIFE", "HUSB") })
+        {
+            var partners = family.Children.Where(child => child.Tag == tag && child.HoldsPointer).ToList();
+
+            if (partners.Count > 1 && !family.Children.Exists(child => child.Tag == other))
+            {
+                partners[1].Tag = other;
             }
         }
     }
@@ -511,7 +551,8 @@ internal static partial class Gedcom7Migration
     // 7.0 replaces ROMN and FONE with TRAN, and their TYPE with the LANG that 7.0 requires under a name or place
     // translation (migration guide, ROMN, FONE). The translations go last, romanised before phonetic as in the
     // guide's example. The guide maps only five types; for any other type, or none, the language is BCP 47
-    // undetermined: und-Latn for a romanised form, which is in Latin script, and und for a phonetic one.
+    // undetermined: und-Latn for a romanised form, which is in Latin script, and und for a phonetic one. A TYPE the guide
+    // doesn't map is then under the translation as an extension structure, as a TRAN has no NOTE or PHRASE.
     private static void MigrateVariations(Gedcom7Node node)
     {
         var romanised = node.Children.FindAll(child => child.Tag == "ROMN");
@@ -532,6 +573,12 @@ internal static partial class Gedcom7Migration
         var type = variation.Children.Find(child => child.Tag == "TYPE")?.Payload.Trim() ?? string.Empty;
         var translation = new Gedcom7Node("TRAN", variation.Payload);
         translation.Children.Add(new Gedcom7Node("LANG", languages.GetValueOrDefault(type, undetermined)));
+
+        if (type.Length > 0 && !languages.ContainsKey(type))
+        {
+            translation.Children.Add(new Gedcom7Node("_TYPE", type));
+        }
+
         return translation;
     }
 

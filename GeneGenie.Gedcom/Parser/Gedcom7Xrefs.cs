@@ -80,14 +80,14 @@ internal static class Gedcom7Xrefs
     private static void VoidMissing(Gedcom7Node node, string parentTag, HashSet<string> recordIds, HashSet<string> removedIds)
     {
         if (PointerId(node, parentTag) is { } pointer && pointer != GedcomParser.VoidXref && !recordIds.Contains(pointer)
-            && (!node.Tag.StartsWith('_') || removedIds.Contains(pointer)))
+            && (!Gedcom7LineWriter.TagForChildren(parentTag, node.Tag).StartsWith('_') || removedIds.Contains(pointer)))
         {
             node.Payload = $"@{GedcomParser.VoidXref}@";
         }
 
         foreach (var child in node.Children)
         {
-            VoidMissing(child, node.Tag, recordIds, removedIds);
+            VoidMissing(child, Gedcom7LineWriter.TagForChildren(parentTag, node.Tag), recordIds, removedIds);
         }
     }
 
@@ -138,7 +138,7 @@ internal static class Gedcom7Xrefs
 
         foreach (var child in node.Children)
         {
-            AddIds(child, node.Tag, ids);
+            AddIds(child, Gedcom7LineWriter.TagForChildren(parentTag, node.Tag), ids);
         }
     }
 
@@ -156,7 +156,7 @@ internal static class Gedcom7Xrefs
 
         foreach (var child in node.Children)
         {
-            Rename(child, node.Tag, newIds);
+            Rename(child, Gedcom7LineWriter.TagForChildren(parentTag, node.Tag), newIds);
         }
     }
 }

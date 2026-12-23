@@ -35,6 +35,10 @@ internal static class Gedcom551Lines
                 // A CONC continues the line before it: a CONT at its own level when there is one, else its parent.
                 var continued = open.Count > level && open[level].Tag == "CONT" ? open[level] : open[level - 1];
                 continued.Payload += node.Payload;
+
+                // 5.5.1 has nothing under a CONC, so a line there goes under the line it continues.
+                open.RemoveRange(level, open.Count - level);
+                open.Add(continued);
                 continue;
             }
 
@@ -60,9 +64,12 @@ internal static class Gedcom551Lines
     {
         if (!node.HoldsPointer)
         {
-            var continuations = node.Children.Where(child => child.Tag == "CONT" && child.Children.Count == 0).Select(child => child.Payload);
-            node.Payload = string.Join('\n', continuations.Prepend(node.Payload));
-            node.Children.RemoveAll(child => child.Tag == "CONT" && child.Children.Count == 0);
+            var continuations = node.Children.Where(child => child.Tag == "CONT").ToList();
+            node.Payload = string.Join('\n', continuations.Select(continuation => continuation.Payload).Prepend(node.Payload));
+            node.Children.RemoveAll(continuations.Contains);
+
+            // 5.5.1 has nothing under a CONT either.
+            node.Children.InsertRange(0, continuations.SelectMany(continuation => continuation.Children));
         }
 
         node.Children.ForEach(JoinContinuedPayload);

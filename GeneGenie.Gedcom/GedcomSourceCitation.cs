@@ -451,6 +451,8 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
 
         // A 7.0 QUAY with an extension value, such as QUAY _HIGH, while Certainty is still unknown.
         OutputGedcom7LinesUnder(sw, ExtensionValueName("QUAY"), Certainty, Level + 1);
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>

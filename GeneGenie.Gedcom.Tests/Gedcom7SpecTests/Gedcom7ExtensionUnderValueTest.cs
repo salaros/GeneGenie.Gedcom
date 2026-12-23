@@ -55,6 +55,11 @@ public sealed class Gedcom7ExtensionUnderValueTest : IDisposable
     [InlineData("0 @I1@ INDI|1 CHAN|2 DATE 1 JAN 2000|3 _DX d", "2 DATE 1 JAN 2000", "3 _DX d")]
     [InlineData("0 @O1@ OBJE|1 FILE scan.jpg|2 FORM image/jpeg|2 _FX f", "1 FILE scan.jpg", "2 _FX f")]
     [InlineData("0 @O1@ OBJE|1 FILE scan.jpg|2 FORM image/jpeg|3 _FX f", "2 FORM image/jpeg", "3 _FX f")]
+    [InlineData("0 @F1@ FAM|1 CHIL @I1@|2 _FREL Adopted|0 @I1@ INDI|1 FAMC @F1@", "1 CHIL @I1@", "2 _FREL Adopted")]
+    [InlineData("0 @F1@ FAM|1 CHIL @I1@|2 _MREL Step|0 @I1@ INDI|1 FAMC @F1@", "1 CHIL @I1@", "2 _MREL Step")]
+    [InlineData("0 @F1@ FAM|1 CHIL @I1@|2 _FREL Adopted|3 _SRC x|0 @I1@ INDI", "2 _FREL Adopted", "3 _SRC x")]
+    [InlineData("0 @O1@ OBJE|1 FILE scan.jpg|2 FORM image/jpeg|2 _PRIM N", "1 FILE scan.jpg", "2 _PRIM N")]
+    [InlineData("0 @O1@ OBJE|1 FILE scan.jpg|2 FORM image/jpeg|2 _PRIM Y|3 _WHY x", "2 _PRIM Y", "3 _WHY x")]
     public void Extension_structure_under_a_value_is_written_back_to_gedcom7(string recordLines, string parentLine, string extensionLine)
     {
         var database = Read(recordLines);

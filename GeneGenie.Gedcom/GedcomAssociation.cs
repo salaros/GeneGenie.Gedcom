@@ -123,6 +123,8 @@ public class GedcomAssociation : GedcomRecord, IComparable, IComparable<GedcomAs
         }
 
         OutputStandard(tw);
+
+        OutputLinesWrittenLast(tw, Level + 1);
     }
 
     /// <summary>

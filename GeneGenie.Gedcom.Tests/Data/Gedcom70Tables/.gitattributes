@@ -1,0 +1,3 @@
+# FamilySearch's tables are kept byte for byte, so git must not change their line endings.
+*.tsv -text
+LICENSE -text

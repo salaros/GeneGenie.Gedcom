@@ -842,8 +842,8 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
 
     /// <summary>
     /// Gets the PHON, EMAIL, FAX and WWW lines read after the three of each that <see cref="Phone1"/> to
-    /// <see cref="Www3"/> hold. GEDCOM 7.0 allows any number of each; 5.5.1 allows three, so these are written to
-    /// 7.0 only.
+    /// <see cref="Www3"/> hold. GEDCOM 7.0 allows any number of each and 5.5.1 allows three, so those of a 7.0 file are
+    /// written to 7.0 only. Those of a 5.5.1 file are written to both, as the file had them.
     /// </summary>
     internal List<GedcomCustomTag> FurtherContacts => furtherContacts ??= [];
 

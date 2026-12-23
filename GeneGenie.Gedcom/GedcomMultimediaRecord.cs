@@ -294,6 +294,8 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
             sw.Write(" TITL ");
             Util.SplitLineText(sw, title, Level + 1, MaxLineValueLength);
         }
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>

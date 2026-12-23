@@ -151,9 +151,14 @@ public abstract class GedcomRecord
     /// CONT or CONC line isn't kept, because it would be written back away from the line it continues.
     /// </para>
     /// <para>
+    /// A line the library does read is listed here as well when the record has no place for it as it is, such as a
+    /// person's second SEX or a family's HUSB with a name in place of a pointer. It is written after the lines the
+    /// library has properties for.
+    /// </para>
+    /// <para>
     /// Custom tags the library reads itself, such as _UID on a person, aren't listed here. Nor are custom
-    /// tags in the header or in a change date, or below a line that isn't a record of its own, such as one
-    /// under a citation's DATA.
+    /// tags in a change date, or below a line that isn't a record of its own, such as one under a citation's
+    /// DATA.
     /// </para>
     /// </remarks>
     public List<GedcomCustomTag> CustomTags
@@ -913,7 +918,21 @@ public abstract class GedcomRecord
             return;
         }
 
-        foreach (var customTag in customTags.Where(customTag => customTag.SameTagPosition == null))
+        foreach (var customTag in customTags.Where(customTag => customTag.SameTagPosition == null && !customTag.IsWrittenLast))
+        {
+            customTag.Output(sw, level);
+        }
+    }
+
+    /// <summary>
+    /// Writes the lines the record has no place for although it knows their tags (<see cref="GedcomCustomTag.IsWrittenLast"/>).
+    /// Each kind of record calls it once all its own lines are written.
+    /// </summary>
+    /// <param name="sw">The writer to output to.</param>
+    /// <param name="level">The level to write the lines at.</param>
+    internal void OutputLinesWrittenLast(TextWriter sw, int level)
+    {
+        foreach (var customTag in customTags?.Where(customTag => customTag.IsWrittenLast) ?? [])
         {
             customTag.Output(sw, level);
         }

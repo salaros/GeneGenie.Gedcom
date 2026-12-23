@@ -59,6 +59,13 @@ public class GedcomCustomTag
     internal bool IsGedcom7Role { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether this is a line the record has no place for although it knows the tag, such as
+    /// a person's second SEX. It is written after the record's own lines, so that the first is still the first when the file
+    /// is read again.
+    /// </summary>
+    internal bool IsWrittenLast { get; set; }
+
+    /// <summary>
     /// Gets or sets, for a GEDCOM 7.0 void pointer such as <c>CHIL @VOID@</c>, how many of its record's values with
     /// the same tag, such as the family's children, were read before it, so the record writes it in that place among
     /// them, as 7.0 keeps the order of structures with the same tag. Null for a line written with the record's other

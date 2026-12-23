@@ -295,6 +295,8 @@ public class GedcomSubmissionRecord : GedcomRecord, IEquatable<GedcomSubmissionR
         }
 
         OutputStandard(sw);
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     private void OutputLine(TextWriter sw, string tag, string value)

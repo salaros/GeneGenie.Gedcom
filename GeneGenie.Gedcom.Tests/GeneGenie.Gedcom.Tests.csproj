@@ -97,6 +97,9 @@
         <None Update="Data\UidAndBurg.ged">
           <CopyToOutputDirectory>Always</CopyToOutputDirectory>
         </None>
+        <None Update="Data\Gedcom70Tables\*.tsv">
+            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </None>
         <None Update="Data\Gedcom70\*.ged">
             <CopyToOutputDirectory>Always</CopyToOutputDirectory>
         </None>

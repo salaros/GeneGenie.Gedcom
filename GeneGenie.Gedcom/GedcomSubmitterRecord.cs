@@ -252,7 +252,7 @@ public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRec
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" LANG ");
-            sw.Write(languagePreference);
+            sw.Write(Util.LineText(languagePreference, Level + 1));
         }
 
         if (!string.IsNullOrEmpty(RegisteredRFN))
@@ -260,10 +260,12 @@ public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRec
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" RFN ");
-            sw.Write(RegisteredRFN);
+            sw.Write(Util.LineText(RegisteredRFN, Level + 1));
         }
 
         OutputStandard(sw);
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>

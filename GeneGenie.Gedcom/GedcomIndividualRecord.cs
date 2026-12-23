@@ -1510,6 +1510,7 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
 
             OutputLinkNotes(tw, link, Level + 2);
             link.OutputCustomTags(tw, Level + 2);
+            link.OutputLinesWrittenLast(tw, Level + 2);
         }
 
         OutputVoidPointersAfter(tw, "FAMC", childIn.Count, Level + 1);
@@ -1531,6 +1532,7 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             tw.Write("@");
             OutputLinkNotes(tw, prefSpouse, Level + 2);
             prefSpouse.OutputCustomTags(tw, Level + 2);
+            prefSpouse.OutputLinesWrittenLast(tw, Level + 2);
         }
 
         foreach (GedcomFamilyLink link in spouseIn)
@@ -1547,6 +1549,7 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                 tw.Write("@");
                 OutputLinkNotes(tw, link, Level + 2);
                 link.OutputCustomTags(tw, Level + 2);
+                link.OutputLinesWrittenLast(tw, Level + 2);
             }
         }
 
@@ -1652,6 +1655,8 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
         {
             Address.Output(tw, Level + 1);
         }
+
+        OutputLinesWrittenLast(tw, Level + 1);
     }
 
     private int CompareEvents(GedcomRecordList<GedcomIndividualEvent> thisEvents, GedcomRecordList<GedcomIndividualEvent> otherEvents)

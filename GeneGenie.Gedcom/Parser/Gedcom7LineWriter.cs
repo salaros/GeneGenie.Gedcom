@@ -73,7 +73,19 @@ internal sealed class Gedcom7LineWriter(Stream stream) : IDisposable
     /// <returns><c>true</c> when the payload may be a pointer.</returns>
     public static bool IsPointerStructure(string parentTag, string tag)
     {
-        return tag.StartsWith('_') || PointerTags.Contains(tag) || (parentTag == "FAM" && tag is "HUSB" or "WIFE");
+        return tag.StartsWith('_') || parentTag.StartsWith('_') || PointerTags.Contains(tag) || (parentTag == "FAM" && tag is "HUSB" or "WIFE");
+    }
+
+    /// <summary>
+    /// Gives the parent tag that <see cref="IsPointerStructure"/> needs for the substructures of a structure. However deep
+    /// they are, those under an extension structure are the extension's, whatever their tags.
+    /// </summary>
+    /// <param name="parentTag">The parent tag the structure itself has.</param>
+    /// <param name="tag">The structure's tag.</param>
+    /// <returns>The structure's tag, or that of the extension it is under.</returns>
+    public static string TagForChildren(string parentTag, string tag)
+    {
+        return parentTag.StartsWith('_') ? parentTag : tag;
     }
 
     private void Structure(int level, Gedcom7Node node, string parentTag)
@@ -99,7 +111,7 @@ internal sealed class Gedcom7LineWriter(Stream stream) : IDisposable
 
         foreach (var child in node.Children)
         {
-            Structure(level + 1, child, node.Tag);
+            Structure(level + 1, child, TagForChildren(parentTag, node.Tag));
         }
     }
 }

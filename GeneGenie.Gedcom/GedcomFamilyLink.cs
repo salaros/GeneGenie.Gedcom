@@ -87,6 +87,11 @@ public class GedcomFamilyLink : GedcomRecord, IComparable<GedcomFamilyLink>, ICo
     }
 
     /// <summary>
+    /// Gets the pedigree with the parents, with both together and each apart.
+    /// </summary>
+    internal (PedigreeLinkageType Both, PedigreeLinkageType Father, PedigreeLinkageType Mother) ParentPedigrees => (pedigree, fatherPedigree, motherPedigree);
+
+    /// <summary>
     /// Gets or sets the pedigree.
     /// </summary>
     /// <value>

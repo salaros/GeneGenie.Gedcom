@@ -523,7 +523,7 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
         sw.Write(Environment.NewLine);
         if (!string.IsNullOrWhiteSpace(language))
         {
-            sw.Write($"1 LANG {language}");
+            sw.Write($"1 LANG {Util.LineText(language, 1)}");
         }
 
         var submitter = string.IsNullOrEmpty(submitterXRefID) ? Gedcom551PlaceholderSubmitterXRefID(sw) : submitterXRefID;
@@ -537,6 +537,8 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
         // The lines kept from a GEDCOM 7.0 file's header: its SCHMA, which only the 7.0 writer writes, and its extension
         // structures, such as _HME, which both writers write.
         OutputCustomTags(sw, Level + 1);
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>

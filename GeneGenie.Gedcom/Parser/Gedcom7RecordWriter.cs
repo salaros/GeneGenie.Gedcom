@@ -87,6 +87,7 @@ public class Gedcom7RecordWriter : GedcomFileWriter
         recordIds.ExceptWith(records.Select(record => record.Xref));
 
         Gedcom7Xrefs.VoidMissing([header, .. records], recordIds);
+        Gedcom7Grammar.MakeValid(header, records);
         Gedcom7Xrefs.MakeValid([header, .. records]);
 
         using var writer = new Gedcom7LineWriter(stream);

@@ -12,6 +12,7 @@ namespace GeneGenie.Gedcom.Tests.RecordReaderTests;
 public sealed class GedcomDeepLineTest : IDisposable
 {
     private readonly TempGedcomFiles files = new();
+    private string[] linesRead;
 
     /// <inheritdoc/>
     public void Dispose()
@@ -20,7 +21,7 @@ public sealed class GedcomDeepLineTest : IDisposable
     }
 
     /// <summary>
-    /// A tag the reader doesn't know is reported, wherever it is.
+    /// A tag the reader doesn't know is reported once, wherever it is, and nothing else is.
     /// </summary>
     /// <param name="recordLines">The record, lines separated by a bar, the last of which has the unknown tag.</param>
     [Theory]
@@ -35,8 +36,6 @@ public sealed class GedcomDeepLineTest : IDisposable
     [InlineData("0 @I2@ INDI|1 NAME Ann /Smith/|2 GIVN Ann|3 FOO x")]
     [InlineData("0 @I2@ INDI|1 NAME Ann /Smith/|2 ROMN Ann|3 FOO x")]
     [InlineData("0 @I2@ INDI|1 BIRT|2 DATE 1900|3 FOO x")]
-    [InlineData("0 @I2@ INDI|1 BIRT|2 DATE 1900|3 FOO x|4 BAR y")]
-    [InlineData("0 @I2@ INDI|1 BIRT|2 DATE 1900|3 TIME 10:00|4 FOO x")]
     [InlineData("0 @I2@ INDI|1 BIRT|2 TYPE t|3 FOO x")]
     [InlineData("0 @I2@ INDI|1 BIRT|2 ADDR a|3 CITY b|4 FOO x")]
     [InlineData("0 @I2@ INDI|1 BIRT|2 PLAC Leeds|3 FORM City|4 FOO x")]
@@ -65,11 +64,28 @@ public sealed class GedcomDeepLineTest : IDisposable
     [InlineData("0 @U2@ SUBM|1 NAME Bob|1 ADDR a|2 FOO x")]
     public void Unknown_tag_deeper_in_a_record_is_reported(string recordLines)
     {
-        var reader = Read(recordLines.Split('|'));
+        var lines = recordLines.Split('|');
+        var reader = Read(lines);
 
-        var codes = reader.Warnings.Select(warning => warning.Code);
+        var reported = reader.Warnings.Select(warning => (warning.Code, linesRead[warning.LineNumber - 1]));
 
-        Assert.Equal([GedcomReaderWarningCode.UnknownTag], codes);
+        Assert.Equal([(GedcomReaderWarningCode.UnknownTag, lines[^1])], reported);
+    }
+
+    /// <summary>
+    /// The lines under a tag that is reported are dropped with it, so they have no warning of their own.
+    /// </summary>
+    /// <param name="reportedLine">The line that is reported, which has another under it.</param>
+    [Theory]
+    [InlineData("3 FOO x")]
+    [InlineData("3 TIME 10:00")]
+    public void Line_under_an_unknown_tag_is_not_reported_too(string reportedLine)
+    {
+        var reader = Read("0 @I2@ INDI", "1 BIRT", "2 DATE 1900", reportedLine, "4 BAR y");
+
+        var reported = reader.Warnings.Select(warning => (warning.Code, linesRead[warning.LineNumber - 1]));
+
+        Assert.Equal([(GedcomReaderWarningCode.UnknownTag, reportedLine)], reported);
     }
 
     /// <summary>
@@ -96,18 +112,19 @@ public sealed class GedcomDeepLineTest : IDisposable
     /// <summary>
     /// A custom tag under a line that has nothing to keep it with is reported once, whatever is under it.
     /// </summary>
-    /// <param name="recordLines">The record, lines separated by a bar.</param>
+    /// <param name="recordLines">The record, lines separated by a bar, with the custom tag in the one before the last.</param>
     [Theory]
     [InlineData("0 @I2@ INDI|1 SEX M|2 _X a|3 FOO b")]
     [InlineData("0 @I2@ INDI|1 SOUR @S1@|2 QUAY 1|3 _X a|4 DATE 1900")]
     [InlineData("0 HEAD|1 SOUR MyApp|2 _TREE a|3 RIN 5")]
     public void Custom_tag_that_cannot_be_kept_is_reported(string recordLines)
     {
-        var reader = Read(recordLines.Split('|'));
+        var lines = recordLines.Split('|');
+        var reader = Read(lines);
 
-        var codes = reader.Warnings.Select(warning => warning.Code);
+        var reported = reader.Warnings.Select(warning => (warning.Code, linesRead[warning.LineNumber - 1]));
 
-        Assert.Equal([GedcomReaderWarningCode.UnknownTag], codes);
+        Assert.Equal([(GedcomReaderWarningCode.UnknownTag, lines[^2])], reported);
     }
 
     /// <summary>
@@ -160,13 +177,13 @@ public sealed class GedcomDeepLineTest : IDisposable
     {
         string[] header = recordLines[0] == "0 HEAD" ? [] : ["0 HEAD", "1 SOUR MyApp"];
         string[] headerLines = recordLines[0] == "0 HEAD" ? recordLines : [];
-        string[] file =
+        linesRead =
         [
             .. header, .. headerLines, "1 GEDC", "2 VERS 5.5.1", "2 FORM LINEAGE-LINKED", "1 CHAR UTF-8", "1 SUBM @U1@", "0 @U1@ SUBM", "1 NAME Bob",
             .. headerLines.Length > 0 ? [] : recordLines, "0 @I1@ INDI", "0 @F2@ FAM", "0 @N1@ NOTE Shared", "0 @S1@ SOUR", "1 TITL Title", "0 @R2@ REPO", "1 NAME r",
             "0 TRLR",
         ];
 
-        return GedcomRecordReader.CreateReader(files.Write(file), replaceXRefs: false);
+        return GedcomRecordReader.CreateReader(files.Write(linesRead), replaceXRefs: false);
     }
 }

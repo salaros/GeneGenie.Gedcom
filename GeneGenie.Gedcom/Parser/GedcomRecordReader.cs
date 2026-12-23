@@ -1,4 +1,4 @@
-﻿// <copyright file="GedcomRecordReader.cs" company="GeneGenie.com">
+// <copyright file="GedcomRecordReader.cs" company="GeneGenie.com">
 // Copyright (c) GeneGenie.com. All Rights Reserved.
 // Licensed under the GNU Affero General Public License v3.0. See LICENSE in the project root for license information.
 // </copyright>
@@ -50,6 +50,22 @@ public class GedcomRecordReader
     // While a custom tag is being kept, the level of each line above the current one and the list its
     // children go in (issue #166). Empty when no custom tag is being kept.
     private readonly Stack<(int Level, List<GedcomCustomTag> Children)> customTagParents = new();
+
+    // The kinds of line read under each record being read, such as FILE.FORM, which say whether the library already holds
+    // one. Emptied at the start of each top-level record.
+    private readonly Dictionary<GedcomRecord, HashSet<string>> pathsRead = new(ReferenceEqualityComparer.Instance);
+
+    // The line before, if it had no value. It only counts as read once there is a line under it.
+    private (HashSet<string> Paths, string Path, int Level) emptyPathRead;
+
+    // Stands in pathsRead for an address read under a person, so a second one is told from the first.
+    private const string HeldAddress = "address held";
+
+    // The citation, if any, whose source was described in place, so CONT and CONC lines under it continue the source's title.
+    private GedcomSourceCitation citationOfInlineSource;
+
+    // The number of the header's CHAR line, or 1 without one.
+    private int charsetLine = 1;
 
     // The record the custom tag being kept belongs to.
     private GedcomRecord customTagOwner;
@@ -205,8 +221,8 @@ public class GedcomRecordReader
     /// <see cref="GedcomReaderWarningCode.UnknownTagKept"/> are also given for valid tags the library
     /// doesn't read yet, and <see cref="GedcomReaderWarningCode.UnknownTagKept"/> means nothing was lost.
     /// Code that needs a valid file should look at the <see cref="GedcomReaderWarning.Code"/> of each
-    /// warning rather than reject any file with one. An empty list doesn't promise that nothing was lost,
-    /// either: unknown tags in the header, and most of those under change dates, aren't reported yet.
+    /// warning rather than reject any file with one. A few lines that say nothing new are left out without a
+    /// warning, such as a TYPE that repeats the tag it is under or Family Tree Maker's _FREL Natural.
     /// </remarks>
     public IReadOnlyList<GedcomReaderWarning> Warnings
     {
@@ -341,7 +357,10 @@ public class GedcomRecordReader
             headerSaysGedcom7 = HeaderSaysGedcom7(gedcomFile, enc);
             Parser.IsGedcom7 = headerSaysGedcom7;
 
-            stream = new StreamReader(gedcomFile, enc);
+            // Only the mark found above says what the encoding is, so .NET doesn't replace this one with its own UTF-8.
+            var textNotInUtf8 = new Windows1252Fallback();
+            var isUtf8 = enc.CodePage == Encoding.UTF8.CodePage;
+            stream = new StreamReader(gedcomFile, isUtf8 ? textNotInUtf8.CreateEncoding() : enc, detectEncodingFromByteOrderMarks: !isUtf8);
 
             charactersRead = 0;
 
@@ -369,6 +388,12 @@ public class GedcomRecordReader
             }
 
             Flush();
+
+            if (textNotInUtf8.IsUsed && stream.CurrentEncoding.CodePage == Encoding.UTF8.CodePage)
+            {
+                Warn(GedcomReaderWarningCode.InvalidValue, "Some of the file's text isn't in UTF-8, so it was read as Windows-1252, which some programs write by mistake.", charsetLine, string.Empty);
+            }
+
             Database.IsReadFromGedcom7 = Parser.IsGedcom7;
         }
         finally
@@ -406,6 +431,11 @@ public class GedcomRecordReader
                     // belongs in content description, not top level record notes
                     header.Notes.Remove(xref);
                     header.ContentDescription = Database[xref] as GedcomNoteRecord;
+
+                    if (header.ContentDescription == null)
+                    {
+                        header.CustomTags.Add(new GedcomCustomTag { Tag = "NOTE", Value = xref, IsPointer = true });
+                    }
 
                     // A pointer to a shared note, such as 7.0's SNOTE @N1@, leaves the note a record, as other
                     // structures may point to it too. Only a note written in the header moves into it.
@@ -548,6 +578,8 @@ public class GedcomRecordReader
                                 }
                             }
                         }
+
+                        SettleParentPedigree(family, childID, famLink);
                     }
                 }
 
@@ -722,6 +754,7 @@ public class GedcomRecordReader
             "EVEN" or "ROLE" => current is GedcomSourceCitation,
             "TYPE" => current is not GedcomMultimediaRecord || parentTag == "REFN",
             "COPR" => current is GedcomHeader,
+            "_HEIG" or "_MDCL" or "_MILT" or "_WEIG" => current is GedcomIndividualRecord,
             "DATA" or "VERS" => current is GedcomHeader && parentTag == "SOUR",
             "ABBR" or "ADR1" or "ADR2" or "ADR3" or "AFN" or "AGNC" or "CALN" or "CAUS" or "CITY" or "CORP" or "CTRY" or "EMAIL" or "FAX"
                 or "FONE" or "GIVN" or "NICK" or "NPFX" or "NSFX" or "PAGE" or "PHON" or "PLAC" or "POST" or "REFN" or "RELA"
@@ -839,6 +872,8 @@ public class GedcomRecordReader
 
         // pop previous levels from the stack
         current = PopStack(level);
+        UseTagAsWrittenWhereUnread(current);
+        FollowPathsRead();
 
         // After the stack is popped, as the reader reports some empty structures, such as a NOTE, as it pops them.
         WarnEmptyGedcom7Structure(emptyLine);
@@ -846,7 +881,8 @@ public class GedcomRecordReader
         var isUnderKeptCustomTag = KeepCustomTagLine(current) || KeepGedcom7Line(current) || KeepGedcom551Ordinance(current)
             || KeepExtensionUnderValue(current)
             || KeepRepeatedNamePiece(current) || KeepFurtherContact(current) || ReadGedcom7UniqueId(current)
-            || KeepFurtherUserReference(current) || KeepFurtherCitationText(current) || KeepUnreadAge(current) || KeepNumberOfChildren(current);
+            || KeepFurtherUserReference(current) || KeepFurtherCitationText(current) || KeepNumberOfChildren(current)
+            || KeepLineWithoutPlace(current) || KeepUnreadAge(current);
 
         // After the checks above, so a structure that is kept as read has its CONT lines under it.
         if (!isUnderKeptCustomTag && customTagParents.Count == 0)
@@ -916,6 +952,11 @@ public class GedcomRecordReader
 
         if (current == null)
         {
+            if (IsStandardRecordTag(tag) && tag != "NOTE" && !string.IsNullOrEmpty(xrefId) && !string.IsNullOrWhiteSpace(lineValue))
+            {
+                Warn(GedcomReaderWarningCode.InvalidValue, $"A {tag} record has no value of its own, so {lineValue} wasn't read.");
+            }
+
             if (level == 0 && string.IsNullOrEmpty(xrefId) && IsRecordTag(tag))
             {
                 if (Parser.IsGedcom7)
@@ -1200,22 +1241,10 @@ public class GedcomRecordReader
                 // convert it to a RESI
                 case GedcomRecordType.Individual:
                     GedcomIndividualRecord indi = (GedcomIndividualRecord)current;
-                    GedcomAddress address = indi.Address;
 
-                    if (address != null)
+                    if (indi.Address != null)
                     {
-                        Warn(GedcomReaderWarningCode.AddressReadAsResidence, "This person has an ADDR line directly under them, which isn't valid GEDCOM, so the address was read as a residence (RESI).", RecordLine(indi), indi.XRefID);
-
-                        GedcomIndividualEvent resi = new GedcomIndividualEvent();
-                        resi.EventType = GedcomEventType.RESIFact;
-                        resi.Database = Database;
-                        resi.Level = indi.Level + 1;
-                        resi.IndiRecord = indi;
-                        resi.Address = address;
-
-                        indi.Events.Add(resi);
-
-                        indi.Address = null;
+                        ReadAddressAsResidence(indi);
                     }
 
                     break;
@@ -1323,6 +1352,22 @@ public class GedcomRecordReader
         }
 
         return current;
+    }
+
+    private void ReadAddressAsResidence(GedcomIndividualRecord individual)
+    {
+        Warn(GedcomReaderWarningCode.AddressReadAsResidence, "This person has an ADDR line directly under them, which isn't valid GEDCOM, so the address was read as a residence (RESI).", RecordLine(individual), individual.XRefID);
+
+        individual.Events.Add(new GedcomIndividualEvent
+        {
+            EventType = GedcomEventType.RESIFact,
+            Database = Database,
+            Level = individual.Level + 1,
+            IndiRecord = individual,
+            Address = individual.Address,
+        });
+
+        individual.Address = null;
     }
 
     private static bool IsEmptyFile(GedcomMultimediaRecord multimedia, GedcomMultimediaFile file)
@@ -1524,7 +1569,7 @@ public class GedcomRecordReader
     // with, unless it is one that the library reads.
     private void WarnDeepCustomTag(GedcomRecord current)
     {
-        if (!tag.StartsWith('_') || customTagParents.Count > 0 || current == null || level <= current.ParsingLevel + 1
+        if (!tag.StartsWith('_') || customTagParents.Count > 0 || current == null || CanKeepTagOn(current)
             || (unknownTagLevel >= 0 && level > unknownTagLevel)
             || current is GedcomCustomRecord or GedcomLocationRecord or GedcomUserDefinedRecord || IsReadUnderValue(current))
         {
@@ -1534,12 +1579,13 @@ public class GedcomRecordReader
         WarnDroppedTag();
     }
 
-    // The custom tags the library reads under a value: the kind of parent under a family's CHIL, and the file to show first
-    // under a multimedia record's FILE.
+    // The custom tags the library reads from a 5.5.1 file under a value: the kind of parent under a family's CHIL, and the
+    // file to show first under a multimedia record's FILE. In a 7.0 file, extension tags mean what the file says.
     private bool IsReadUnderValue(GedcomRecord current)
     {
-        return (current is GedcomFamilyRecord && tag is "_FREL" or "_MREL" && parseState.PreviousTag == "CHIL")
-            || (current is GedcomMultimediaRecord && tag == "_PRIM" && level == current.ParsingLevel + 2);
+        return !Parser.IsGedcom7
+            && ((current is GedcomFamilyRecord && tag is "_FREL" or "_MREL" && parseState.PreviousTag == "CHIL")
+                || (current is GedcomMultimediaRecord && tag == "_PRIM" && level == current.ParsingLevel + 2 && IsPrimaryMark()));
     }
 
     // The line the record starts on, or the current line for a record that isn't top-level.
@@ -1707,6 +1753,9 @@ public class GedcomRecordReader
         sourceCitations = new List<GedcomSourceCitation>();
         repoCitations = new List<GedcomRepositoryCitation>();
         customTagParents.Clear();
+        pathsRead.Clear();
+        emptyPathRead = default;
+        citationOfInlineSource = null;
         kindXrefs.Clear();
         kindXrefsReady = false;
         warnings.Clear();
@@ -1868,6 +1917,8 @@ public class GedcomRecordReader
             switch (tag)
             {
                 case "CHAR":
+                    charsetLine = lineNumber;
+
                     // special case to get the character set we should be using
                     // only do if charset is unknown or we will get in a nice loop
                     if (Parser.Charset == GedcomCharset.Unknown)
@@ -2214,41 +2265,28 @@ public class GedcomRecordReader
                     }
                     catch
                     {
-                        Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a marriage start status the specification allows, so it was ignored.");
+                        KeepUnreadValue(familyRecord, "isn't a marriage start status the library knows");
                     }
 
                     break;
-                case "_FREL":
-                case "_MREL":
-                    if ((!string.IsNullOrEmpty(parseState.PreviousTag)) &&
-                        parseState.PreviousTag == "CHIL" &&
-                        level == parseState.PreviousLevel + 1)
+                case "_FREL" when parseState.PreviousTag == "CHIL":
+                case "_MREL" when parseState.PreviousTag == "CHIL":
+                    var linkTo = tag == "_MREL" ? GedcomAdoptionType.Wife : GedcomAdoptionType.Husband;
+
+                    switch (lineValue)
                     {
-                        string childID = familyRecord.Children[familyRecord.Children.Count - 1];
-                        PedigreeLinkageType currentType = familyRecord.GetLinkageType(childID);
-
-                        GedcomAdoptionType linkTo = GedcomAdoptionType.Husband;
-                        if (tag == "_MREL")
-                        {
-                            linkTo = GedcomAdoptionType.Wife;
-                        }
-
-                        switch (lineValue)
-                        {
-                            case "Natural":
-                                familyRecord.SetLinkageType(childID, PedigreeLinkageType.Birth, linkTo);
-                                break;
-                            case "Adopted":
-                                familyRecord.SetLinkageType(childID, PedigreeLinkageType.Adopted, linkTo);
-                                break;
-                            default:
-                                Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a value the reader understands for {tag}, so it was ignored.");
-                                break;
-                        }
-
-                        break;
+                        case "Natural":
+                            familyRecord.SetLinkageType(familyRecord.Children[^1], PedigreeLinkageType.Birth, linkTo);
+                            break;
+                        case "Adopted":
+                            familyRecord.SetLinkageType(familyRecord.Children[^1], PedigreeLinkageType.Adopted, linkTo);
+                            break;
+                        default:
+                            Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a value the reader understands for {tag}, so it was kept as text.");
+                            break;
                     }
 
+                    ReadParentPedigreeLine(familyRecord);
                     break;
                 default:
                     GedcomCustomRecord custom = new GedcomCustomRecord();
@@ -2446,14 +2484,7 @@ public class GedcomRecordReader
                     }
                     else
                     {
-                        GedcomSubmitterRecord submitter = new GedcomSubmitterRecord();
-                        submitter.Level = 0; // new top level submitter, always 0;
-                        submitter.ParsingLevel = level;
-                        submitter.XRefID = Database.GenerateXref("SUBM");
-
-                        parseState.Records.Push(submitter);
-
-                        familyRecord.SubmitterRecords.Add(submitter.XRefID);
+                        familyRecord.SubmitterRecords.Add(AddSubmitterRecord(familyRecord));
                     }
 
                     break;
@@ -2540,6 +2571,7 @@ public class GedcomRecordReader
                             break;
                     }
 
+                    ReadParentPedigreeLine(familyRecord);
                     break;
                 case "FOST":
                     switch (lineValue)
@@ -2556,6 +2588,7 @@ public class GedcomRecordReader
                             break;
                     }
 
+                    ReadParentPedigreeLine(familyRecord);
                     break;
                 default:
                     WarnUnknownTag();
@@ -2590,6 +2623,7 @@ public class GedcomRecordReader
                 // we convert _MILT to EVEN Military Service
                 case "_MILT":
                     tag = "EVEN";
+                    customToGenericClassification = lineValue;
                     lineValue = "Military Service";
                     lineValueType = GedcomLineValueType.DataType;
                     break;
@@ -2760,6 +2794,9 @@ public class GedcomRecordReader
                             case "X" when Parser.IsGedcom7:
                                 individualRecord.Sex = GedcomSex.Intersex;
                                 break;
+                            default:
+                                KeepUnreadValue(individualRecord, "isn't a sex the library knows");
+                                break;
                         }
                     }
 
@@ -2772,14 +2809,7 @@ public class GedcomRecordReader
                     }
                     else
                     {
-                        GedcomSubmitterRecord submitter = new GedcomSubmitterRecord();
-                        submitter.Level = 0; // new top level submitter, always 0
-                        submitter.ParsingLevel = level;
-                        submitter.XRefID = Database.GenerateXref("SUBM");
-
-                        parseState.Records.Push(submitter);
-
-                        individualRecord.SubmitterRecords.Add(submitter.XRefID);
+                        individualRecord.SubmitterRecords.Add(AddSubmitterRecord(individualRecord));
                     }
 
                     break;
@@ -3195,6 +3225,11 @@ public class GedcomRecordReader
                         individualEvent.EventName = lineValue;
                     }
 
+                    if (!string.IsNullOrEmpty(customToGenericClassification))
+                    {
+                        individualEvent.Classification = customToGenericClassification;
+                    }
+
                     individualRecord.Events.Add(individualEvent);
 
                     parseState.Records.Push(individualEvent);
@@ -3461,6 +3496,14 @@ public class GedcomRecordReader
                 // Not according to the spec, but Family Tree Maker sticks
                 // an address under an individual so we will support reading it
                 case "ADDR":
+                    // Each address is a residence of its own.
+                    if (pathsRead[individualRecord].Contains(HeldAddress))
+                    {
+                        ReadAddressAsResidence(individualRecord);
+                    }
+
+                    pathsRead[individualRecord].Add(HeldAddress);
+
                     if (individualRecord.Address == null)
                     {
                         individualRecord.Address = new GedcomAddress();
@@ -3651,10 +3694,11 @@ public class GedcomRecordReader
 
                     break;
                 case "_PRIM":
-                    // A primary flag next to the file list applies to the file it follows.
-                    if (lineValueType == GedcomLineValueType.DataType)
+                    // A primary flag next to the file list applies to the file it follows. Any other value is kept as a custom
+                    // tag.
+                    if (IsPrimaryMark())
                     {
-                        MarkPrimaryMultimedia(multimediaRecord, lineValue);
+                        MarkPrimaryMultimedia(multimediaRecord);
                     }
 
                     break;
@@ -3721,16 +3765,16 @@ public class GedcomRecordReader
             {
                 // GEDCOM 5.5.1 puts TITL under FILE, beside FORM. It is not a child of FORM, so it arrives with the
                 // previous tag still set to FORM and used to be dropped.
-                if (tag == "TITL" && lineValueType == GedcomLineValueType.DataType)
+                if (tag == "TITL")
                 {
-                    if (multimediaRecord.Files.Count > 0)
+                    if (lineValueType == GedcomLineValueType.DataType && multimediaRecord.Files.Count > 0)
                     {
                         multimediaRecord.Files[multimediaRecord.Files.Count - 1].Title = lineValue;
                     }
                 }
-                else if (tag == "_PRIM" && lineValueType == GedcomLineValueType.DataType)
+                else if (tag == "_PRIM" && IsPrimaryMark())
                 {
-                    MarkPrimaryMultimedia(multimediaRecord, lineValue);
+                    MarkPrimaryMultimedia(multimediaRecord);
                 }
                 else if (parseState.PreviousTag == "REFN" && tag == "TYPE")
                 {
@@ -3767,11 +3811,13 @@ public class GedcomRecordReader
                 }
                 else if (parseState.PreviousTag == "FORM")
                 {
-                    if (tag == "MEDI" &&
-                        lineValueType == GedcomLineValueType.DataType)
+                    if (tag == "MEDI")
                     {
                         // TODO: GedcomMultiMediaFile should use the enum?
-                        multimediaRecord.Files[multimediaRecord.Files.Count - 1].SourceMediaType = lineValue;
+                        if (lineValueType == GedcomLineValueType.DataType)
+                        {
+                            multimediaRecord.Files[multimediaRecord.Files.Count - 1].SourceMediaType = lineValue;
+                        }
                     }
                     else
                     {
@@ -3787,7 +3833,10 @@ public class GedcomRecordReader
             {
                 if (IsFileMedium() && multimediaRecord.Files.Count > 0)
                 {
-                    multimediaRecord.Files[^1].SourceMediaType = lineValue;
+                    if (lineValueType == GedcomLineValueType.DataType)
+                    {
+                        multimediaRecord.Files[^1].SourceMediaType = lineValue;
+                    }
                 }
                 else
                 {
@@ -3806,6 +3855,13 @@ public class GedcomRecordReader
         }
     }
 
+    // Whether a _PRIM line says yes.
+    private bool IsPrimaryMark()
+    {
+        return lineValueType == GedcomLineValueType.DataType
+            && (lineValue == "1" || lineValue.Equals("Y", StringComparison.OrdinalIgnoreCase) || lineValue.Equals("YES", StringComparison.OrdinalIgnoreCase));
+    }
+
     // The text a CONT or CONC line adds to the text above it: CONT starts a new line.
     private string ContinuedText()
     {
@@ -3815,7 +3871,7 @@ public class GedcomRecordReader
     // Whether the line gives the medium of a multimedia file: 5.5.1's TYPE or 7.0's MEDI under FILE.FORM.
     private bool IsFileMedium()
     {
-        return (tag == "MEDI" || tag == "TYPE") && lineValueType == GedcomLineValueType.DataType
+        return tag is "MEDI" or "TYPE"
             && parseState.PreviousTag == "FORM" && parseState.ParentTag(level - 1) == "FILE";
     }
 
@@ -4310,7 +4366,10 @@ public class GedcomRecordReader
                 }
             }
 
-            // if (_ParseState.PreviousTag == "DATA")
+            else if (parseState.PreviousTag != "DATA")
+            {
+                WarnUnknownTag();
+            }
             else
             {
                 switch (tag)
@@ -4323,12 +4382,12 @@ public class GedcomRecordReader
 
                         break;
                     case "EVEN":
+                        GedcomRecordedEvent recordedEvent = new GedcomRecordedEvent();
+
+                        sourceRecord.EventsRecorded.Add(recordedEvent);
+
                         if (lineValueType == GedcomLineValueType.DataType)
                         {
-                            GedcomRecordedEvent recordedEvent = new GedcomRecordedEvent();
-
-                            sourceRecord.EventsRecorded.Add(recordedEvent);
-
                             string[] events = lineValue.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
 
                             foreach (string e in events)
@@ -4369,15 +4428,16 @@ public class GedcomRecordReader
                                             }
                                             else if (!Gedcom7Dates.IsExtensionTag(ev))
                                             {
-                                                Warn(GedcomReaderWarningCode.InvalidValue, $"{ev} isn't an event tag, so it was dropped from the events this source recorded.");
+                                                Warn(GedcomReaderWarningCode.InvalidValue, $"{ev} isn't an event tag, so it was kept as text in the events this source recorded.");
                                             }
                                         }
                                     }
                                 }
                             }
 
-                            // A list of tags is kept as read, with any extension tag in it, which has no event type.
-                            if (events.All(e => GedcomEvent.TryTagToType(e.Trim(), out _) || Gedcom7Dates.IsExtensionTag(e.Trim())))
+                            // The list is kept as read when it is of tags, or has text with no event type, such as an extension tag.
+                            // One that names every event, but some of them another way, such as Birth, is written with the tags.
+                            if (recordedEvent.Types.Count < events.Length || events.All(e => GedcomEvent.TryTagToType(e.Trim(), out _)))
                             {
                                 recordedEvent.KeepTypesAsRead(lineValue);
                             }
@@ -4399,8 +4459,8 @@ public class GedcomRecordReader
         }
 
         // _ParseState.PreviousLevel + 3)
-        else if ((!string.IsNullOrEmpty(parseState.PreviousTag)) && level == sourceRecord.ParsingLevel + 3
-            && sourceRecord.EventsRecorded.Count > 0)
+        else if (parseState.PreviousTag == "EVEN" && level == sourceRecord.ParsingLevel + 3
+            && parseState.ParentTag(level - 1) == "DATA" && sourceRecord.EventsRecorded.Count > 0)
         {
             GedcomRecordedEvent recordedEvent = sourceRecord.EventsRecorded[sourceRecord.EventsRecorded.Count - 1];
             switch (tag)
@@ -5161,6 +5221,11 @@ public class GedcomRecordReader
         {
             var value = int.TryParse(lineValue, out var number) ? number : (int?)null;
 
+            if (value == null && !string.IsNullOrWhiteSpace(lineValue))
+            {
+                Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a number of pixels, so it was ignored.");
+            }
+
             switch (tag)
             {
                 case "TOP":
@@ -5192,6 +5257,11 @@ public class GedcomRecordReader
         var isPointer = lineValueType == GedcomLineValueType.PointerType;
         var value = lineValueType == GedcomLineValueType.NoType ? string.Empty : lineValue;
 
+        if (isPointer && tag is "LATI" or "LONG" or "NAME")
+        {
+            Warn(GedcomReaderWarningCode.InvalidValue, $"This {tag} has a pointer where text belongs, so it was read as text.");
+        }
+
         location.AddLine(new GedcomLocationLine(level - location.ParsingLevel, tag, value ?? string.Empty, isPointer));
     }
 
@@ -5213,22 +5283,22 @@ public class GedcomRecordReader
 
                     break;
                 case "FONE":
-                    if (lineValueType == GedcomLineValueType.DataType)
+                    if (lineValueType == GedcomLineValueType.DataType || HasLinesUnderIt())
                     {
                         GedcomVariation variation = new GedcomVariation();
                         variation.Database = Database;
-                        variation.Value = lineValue;
+                        variation.Value = lineValue ?? string.Empty;
 
                         place.PhoneticVariations.Add(variation);
                     }
 
                     break;
                 case "ROMN":
-                    if (lineValueType == GedcomLineValueType.DataType)
+                    if (lineValueType == GedcomLineValueType.DataType || HasLinesUnderIt())
                     {
                         GedcomVariation variation = new GedcomVariation();
                         variation.Database = Database;
-                        variation.Value = lineValue;
+                        variation.Value = lineValue ?? string.Empty;
 
                         place.RomanizedVariations.Add(variation);
                     }
@@ -5335,20 +5405,9 @@ public class GedcomRecordReader
                     }
 
                     break;
-                case "CONT":
-                    if (sourceRecord != null)
-                    {
-                        sourceRecord.Title += Environment.NewLine;
-                        sourceRecord.Title += lineValue;
-                    }
-
-                    break;
-                case "CONC":
-                    if (sourceRecord != null)
-                    {
-                        sourceRecord.Title += lineValue;
-                    }
-
+                case "CONT" when sourceRecord != null && ReferenceEquals(sourceCitation, citationOfInlineSource):
+                case "CONC" when sourceRecord != null && ReferenceEquals(sourceCitation, citationOfInlineSource):
+                    sourceRecord.Title += ContinuedText();
                     break;
                 case "TEXT":
                     if (lineValueType == GedcomLineValueType.DataType)
@@ -5581,7 +5640,7 @@ public class GedcomRecordReader
 
                             if (!Parser.IsGedcom7 && GedcomSpouseSealingRecord.IsGedcom7Status(status))
                             {
-                                Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} is a sealing status only GEDCOM 7.0 has, so it was ignored.");
+                                KeepUnreadValue(record, "is a sealing status only GEDCOM 7.0 has");
                                 status = SpouseSealingDateStatus.NotSet;
                             }
 
@@ -5589,7 +5648,7 @@ public class GedcomRecordReader
                         }
                         catch (ArgumentException)
                         {
-                            Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a sealing status the specification allows, so it was ignored.");
+                            KeepUnreadValue(record, "isn't a sealing status the specification allows");
 
                             record.Status = SpouseSealingDateStatus.NotSet;
                         }
@@ -5785,22 +5844,22 @@ public class GedcomRecordReader
 
                     break;
                 case "FONE":
-                    if (lineValueType == GedcomLineValueType.DataType)
+                    if (lineValueType == GedcomLineValueType.DataType || HasLinesUnderIt())
                     {
                         GedcomVariation variation = new GedcomVariation();
                         variation.Database = Database;
-                        variation.Value = lineValue;
+                        variation.Value = lineValue ?? string.Empty;
 
                         name.PhoneticVariations.Add(variation);
                     }
 
                     break;
                 case "ROMN":
-                    if (lineValueType == GedcomLineValueType.DataType)
+                    if (lineValueType == GedcomLineValueType.DataType || HasLinesUnderIt())
                     {
                         GedcomVariation variation = new GedcomVariation();
                         variation.Database = Database;
-                        variation.Value = lineValue;
+                        variation.Value = lineValue ?? string.Empty;
 
                         name.RomanizedVariations.Add(variation);
                     }
@@ -5811,6 +5870,12 @@ public class GedcomRecordReader
                     {
                         // Prefix from NAME has priority. Setting it again records that the file has the piece.
                         name.Prefix = string.IsNullOrEmpty(name.Prefix) ? lineValue : name.Prefix;
+
+                        // A NAME of only a prefix, such as Dr //, was read as a given name.
+                        if (name.Given == lineValue)
+                        {
+                            name.Given = string.Empty;
+                        }
                     }
 
                     break;
@@ -5961,7 +6026,7 @@ public class GedcomRecordReader
                     break;
 
                 // Again, CHAN can have notes
-                case "NOTE":
+                case "NOTE" when parseState.PreviousTag == "CHAN":
                     AddNoteRecord(date);
                     break;
 
@@ -5977,7 +6042,7 @@ public class GedcomRecordReader
                 // sources aren't allowed on change dates, however family tree maker
                 // is known to put them in, we won't bother differentiating
                 // dates and change dates so we will just allow on either
-                case "SOUR":
+                case "SOUR" when parseState.PreviousTag == "CHAN":
                     AddSourceCitation(date);
                     break;
                 default:
@@ -6034,8 +6099,12 @@ public class GedcomRecordReader
         else if (parseState.PreviousTag == "CALN" &&
                  level == citation.ParsingLevel + 2)
         {
-            if (tag == "MEDI" &&
-                lineValueType == GedcomLineValueType.DataType)
+            if (tag == "MEDI" && lineValueType != GedcomLineValueType.DataType)
+            {
+                return;
+            }
+
+            if (tag == "MEDI")
             {
                 SourceMediaType sourceMediaType = SourceMediaType.None;
                 try
@@ -6112,6 +6181,7 @@ public class GedcomRecordReader
             }
 
             sourceCitation.Source = source.XRefID;
+            citationOfInlineSource = sourceCitation;
 
             parseState.Database.Add(source.XRefID, source);
         }
@@ -6246,15 +6316,8 @@ public class GedcomRecordReader
     /// _PRIM Y (also YES or 1) marks the multimedia file it follows as the one to show first.
     /// When it appears before any FILE, it applies to the file that comes next.
     /// </summary>
-    private void MarkPrimaryMultimedia(GedcomMultimediaRecord record, string value)
+    private void MarkPrimaryMultimedia(GedcomMultimediaRecord record)
     {
-        if (!value.Equals("Y", StringComparison.OrdinalIgnoreCase)
-            && !value.Equals("YES", StringComparison.OrdinalIgnoreCase)
-            && value != "1")
-        {
-            return;
-        }
-
         if (record.Files.Count == 0)
         {
             record.Files.Add(new GedcomMultimediaFile
@@ -6383,6 +6446,12 @@ public class GedcomRecordReader
             submitter.Level = 0; // always level 0
             submitter.ParsingLevel = level;
             submitter.XRefID = Database.GenerateXref("S");
+
+            if (lineValueType == GedcomLineValueType.DataType)
+            {
+                submitter.Name = lineValue;
+            }
+
             parseState.Records.Push(submitter);
 
             xref = submitter.XRefID;
@@ -6440,6 +6509,193 @@ public class GedcomRecordReader
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Keeps or reports a line the library has no place for where it is, so that it isn't lost without a warning and
+    /// doesn't replace another: a second one where the library holds one, such as a person's second SEX, text where it
+    /// reads a pointer, such as <c>HUSB John</c>, and a pointer where it reads text. Directly under a record the line is
+    /// kept, with those under it, like an unknown tag; deeper down it is dropped.
+    /// </summary>
+    /// <param name="current">The record the line belongs to, after the stack has been popped to its level.</param>
+    /// <returns>True if the line was kept or dropped, so the record's reader should leave it alone.</returns>
+    private bool KeepLineWithoutPlace(GedcomRecord current)
+    {
+        if (current is null or GedcomLocationRecord or GedcomUserDefinedRecord || customTagParents.Count > 0
+            || (unknownTagLevel >= 0 && level > unknownTagLevel))
+        {
+            return false;
+        }
+
+        if (current is GedcomCustomRecord)
+        {
+            // Under a custom tag that the library reads into a value of its own, such as _UID.
+            WarnDroppedTag();
+            return true;
+        }
+
+        if (tag is "CONT" or "CONC")
+        {
+            return false;
+        }
+
+        if (!pathsRead.TryGetValue(current, out var paths))
+        {
+            pathsRead[current] = paths = [];
+        }
+
+        var path = PathUnder(current);
+        var hasText = lineValueType == GedcomLineValueType.DataType && !string.IsNullOrWhiteSpace(lineValue);
+        var isPointer = lineValueType == GedcomLineValueType.PointerType;
+        var isPointerOnly = GedcomLineRules.IsPointerOnly(current, path);
+        var isEventOfRecord = current is GedcomIndividualRecord or GedcomFamilyRecord && level == current.ParsingLevel + 1
+            && GedcomEvent.TryTagToType(tag, out _);
+
+        // The reader has a tag of its own for some programs' tags, such as _MILT, and there a pointer would be text.
+        if (isPointer && Parser.Tag.StartsWith('_') && Parser.Tag != "_LOC" && level == current.ParsingLevel + 1 && CanKeepTagOn(current))
+        {
+            StartCustomTag(current);
+            return true;
+        }
+
+        var isRepeated = paths.Contains(path) && GedcomLineRules.IsSingle(current, path);
+
+        var reason = isRepeated || IsOtherFormat(current, path) ? $"The library holds one {tag} here"
+            : isPointerOnly && hasText ? $"This {tag} has text where a pointer belongs"
+            : !isPointer && !hasText && GedcomLineRules.NeedsValue(current, path) && HasLinesUnderIt() ? $"This {tag} has no value"
+            : isPointer && !GedcomLineRules.AllowsPointer(tag) && !GedcomLineRules.HasNoValue(current, path) && !isEventOfRecord ? $"This {tag} has a pointer where text belongs"
+            : null;
+
+        if (reason != null)
+        {
+            KeepOrDrop(current, reason);
+            return true;
+        }
+
+        if ((isPointer && isEventOfRecord) || (hasText && tag == "OBJE") || ((hasText || isPointer) && GedcomLineRules.HasNoValue(current, path)))
+        {
+            Warn(GedcomReaderWarningCode.InvalidValue, $"A {tag} has no {(isPointer ? "pointer" : "value")} here, so {lineValue} wasn't read.");
+        }
+
+        // The lines under one of several with this tag are read apart from those under the one before, but a citation's or
+        // source's DATA may come in parts.
+        if (tag != "DATA")
+        {
+            paths.RemoveWhere(pathRead => pathRead.StartsWith($"{path}.", StringComparison.Ordinal));
+        }
+
+        if (hasText || isPointer)
+        {
+            paths.Add(path);
+        }
+        else
+        {
+            emptyPathRead = (paths, path, level);
+        }
+
+        return false;
+    }
+
+    // A multimedia file's FORM is under its FILE in 5.5.1 and beside it in 5.5, and some files have both.
+    private bool IsOtherFormat(GedcomRecord current, string path)
+    {
+        return current is GedcomMultimediaRecord { Files: [.., { Format.Length: > 0 } file] } && lineValueType == GedcomLineValueType.DataType
+            && (path == "FORM" || (path == "FILE.FORM" && pathsRead[current].Contains("FORM")))
+            && !file.Format.Equals(lineValue, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Keeps the current line with those under it, as its value isn't one the library has a place for.
+    private void KeepUnreadValue(GedcomRecord current, string reason)
+    {
+        Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} {reason}, so it was kept as text.");
+        StartCustomTag(current);
+        current.CustomTags[^1].IsWrittenLast = true;
+    }
+
+    private void KeepOrDrop(GedcomRecord current, string reason)
+    {
+        if (!CanKeepTagOn(current))
+        {
+            unknownTagLevel = level;
+            Warn(GedcomReaderWarningCode.UnknownTag, $"{reason}, so this one and the lines under it were dropped.");
+            return;
+        }
+
+        StartCustomTag(current);
+        current.CustomTags[^1].IsWrittenLast = true;
+        Warn(GedcomReaderWarningCode.UnknownTagKept, $"{reason}, so this one and the lines under it were kept as they are.");
+    }
+
+    // The tags from the line directly under the record down to the current one, such as FILE.FORM.
+    private string PathUnder(GedcomRecord current)
+    {
+        return level == current.ParsingLevel + 1
+            ? tag
+            : string.Join('.', parseState.PreviousTags.Where(previous => previous.Level > current.ParsingLevel).Reverse().Select(previous => previous.Name).Append(tag));
+    }
+
+    // An empty line, such as an event's HUSB, counts as read once there is a line under it.
+    private void FollowPathsRead()
+    {
+        if (level == 0)
+        {
+            pathsRead.Clear();
+        }
+        else if (level > emptyPathRead.Level)
+        {
+            emptyPathRead.Paths?.Add(emptyPathRead.Path);
+        }
+
+        emptyPathRead = default;
+    }
+
+    // A custom tag that TagMap gives a standard tag, such as _URL, keeps its own where the reader doesn't read that tag.
+    private void UseTagAsWrittenWhereUnread(GedcomRecord current)
+    {
+        var isDirectlyUnder = level == current?.ParsingLevel + 1;
+        var isRead = tag switch
+        {
+            "AKA" => isDirectlyUnder && current is GedcomIndividualRecord,
+            "EMAIL" or "WWW" => (isDirectlyUnder && current is GedcomEvent or GedcomIndividualRecord or GedcomRepositoryRecord or GedcomSubmitterRecord)
+                || (current is GedcomHeader && parseState.PreviousTag == "CORP") || (current is GedcomSourceCitation && parseState.PreviousTag == "DATA"),
+            _ => true,
+        };
+
+        if (Parser.Tag.StartsWith('_') && !isRead)
+        {
+            tag = Parser.Tag;
+        }
+    }
+
+    // Keeps the current line, which gives a child's pedigree with one parent, until the whole file is read.
+    private void ReadParentPedigreeLine(GedcomFamilyRecord family)
+    {
+        if (!family.ParentPedigreeLines.TryGetValue(family.Children[^1], out var lines))
+        {
+            family.ParentPedigreeLines[family.Children[^1]] = lines = [];
+        }
+
+        KeepGedcom7Structure(family, lines, isGedcom7Only: false);
+        isKeepingGedcom7Structure = false;
+    }
+
+    // Once a child's pedigree is known, the lines that gave it for each parent are only needed if the pedigree the writer
+    // writes doesn't say the same, as when a file gives the father's alone.
+    private static void SettleParentPedigree(GedcomFamilyRecord family, string child, GedcomFamilyLink link)
+    {
+        if (!family.ParentPedigreeLines.Remove(child, out var lines))
+        {
+            return;
+        }
+
+        var isWritten = link.Pedigree is PedigreeLinkageType.FatherAdopted or PedigreeLinkageType.MotherAdopted
+            || (link.Pedigree != PedigreeLinkageType.Unknown && link.Pedigree == link.FatherPedigree && link.Pedigree == link.MotherPedigree);
+        var isRead = lines.TrueForAll(line => line.Children.Count == 0 && line.Value is "" or "Adopted" or "BOTH" or "HUSB" or "Natural" or "WIFE");
+
+        if (!isWritten || !isRead)
+        {
+            family.Gedcom7LinesUnder(GedcomFamilyRecord.ParentPedigreeName(child), link.ParentPedigrees).AddRange(lines);
+        }
     }
 
     // Keeps the current line as a custom tag on the record, and the lines that follow under it.
@@ -6862,8 +7118,13 @@ public class GedcomRecordReader
             return null;
         }
 
-        var isInRange = certainty >= (int)GedcomCertainty.Unreliable && certainty <= (int)GedcomCertainty.Primary;
-        return isInRange ? (GedcomCertainty)certainty : GedcomCertainty.Unreliable;
+        if (certainty is < (int)GedcomCertainty.Unreliable or > (int)GedcomCertainty.Primary)
+        {
+            Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a certainty assessment from 0 to 3, so it was read as 0, unreliable.");
+            return GedcomCertainty.Unreliable;
+        }
+
+        return (GedcomCertainty)certainty;
     }
 
     /// <summary>
@@ -7149,11 +7410,11 @@ public class GedcomRecordReader
         // Custom tags the library already reads and writes, which would otherwise be written twice.
         return Parser.Tag switch
         {
-            "_AKA" or "_DEG" or "_EMAIL" or "_URL" => false, // Renamed by TagMap.
+            "_AKA" or "_EMAIL" or "_URL" => tag == Parser.Tag, // Not where the reader reads it as AKA, EMAIL or WWW.
             "_UID" or "_MILT" or "_MDCL" or "_HEIG" or "_WEIG" => current is not GedcomIndividualRecord,
             "_MSTAT" => current is not GedcomFamilyRecord,
-            "_LOC" => current is not GedcomPlace,
-            "_PRIM" => current is not GedcomMultimediaRecord,
+            "_LOC" => current is not GedcomPlace || lineValueType != GedcomLineValueType.PointerType,
+            "_PRIM" => current is not GedcomMultimediaRecord || !IsPrimaryMark(),
             _ => true,
         };
     }
@@ -7186,10 +7447,6 @@ public class GedcomRecordReader
                 ret = "AKA";
                 break;
 
-            // we convert _DEG to GRAD, could possibly be EDUC
-            case "_DEG":
-                this.tag = "GRAD";
-                break;
             case "_EMAIL":
             case "EMAL": // seen from Generations
                 ret = "EMAIL";

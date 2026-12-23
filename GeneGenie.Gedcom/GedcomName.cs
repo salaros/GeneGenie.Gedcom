@@ -929,6 +929,8 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
                 }
             }
         }
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     private void OutputNamePart(TextWriter sw, string tagName, string tagValue, int level, bool onlyGivenPieces, int piece)

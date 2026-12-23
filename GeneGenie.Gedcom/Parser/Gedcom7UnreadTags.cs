@@ -23,7 +23,7 @@ internal static class Gedcom7UnreadTags
         {
             (GedcomMultimediaLink, _) => false,
             (GedcomNoteRecord, "LANG" or "MIME" or "TRAN") => true,
-            (GedcomNoteRecord { IsInline: true }, _) => false,
+            (GedcomNoteRecord, _) => false,
             (GedcomFamilyRecord, "ASSO" or "FACT" or "NO") => true,
             (GedcomIndividualRecord, "INIL" or "NO") => true,
             (GedcomSubmitterRecord, "REFN") => true,

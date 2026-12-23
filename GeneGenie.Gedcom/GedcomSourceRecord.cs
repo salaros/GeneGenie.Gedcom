@@ -714,6 +714,8 @@ public class GedcomSourceRecord : GedcomRecord, IComparable, IComparable<GedcomS
         }
 
         OutputVoidPointersAfter(tw, "REPO", RepositoryCitations.Count, Level + 1);
+
+        OutputLinesWrittenLast(tw, Level + 1);
     }
 
     /// <summary>

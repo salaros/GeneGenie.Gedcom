@@ -858,7 +858,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
         }
         else
         {
-            GedcomIndividualRecord child = (GedcomIndividualRecord)Database[childXrefID];
+            var child = Database[childXrefID] as GedcomIndividualRecord;
             if (child != null)
             {
                 GedcomFamilyLink link = null;
@@ -899,7 +899,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
         }
         else
         {
-            GedcomIndividualRecord child = (GedcomIndividualRecord)Database[childXrefID];
+            var child = Database[childXrefID] as GedcomIndividualRecord;
             if (child != null)
             {
                 GedcomFamilyLink link = null;
@@ -940,7 +940,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
         }
         else
         {
-            GedcomIndividualRecord child = (GedcomIndividualRecord)Database[childXrefID];
+            var child = Database[childXrefID] as GedcomIndividualRecord;
             if (child != null)
             {
                 GedcomFamilyLink link = null;
@@ -1146,6 +1146,23 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
     }
 
     /// <summary>
+    /// Gets the lines read under each child's CHIL that give the child's pedigree with one parent, such as Family Tree
+    /// Maker's <c>_FREL Adopted</c>, by the child's id. Once the whole file is read, those of the children in it are kept with
+    /// the pedigree they gave.
+    /// </summary>
+    internal Dictionary<string, List<GedcomCustomTag>> ParentPedigreeLines { get; } = [];
+
+    /// <summary>
+    /// Names, for <see cref="GedcomRecord.Gedcom7LinesUnder"/>, the lines that give a child's pedigree with one parent.
+    /// </summary>
+    /// <param name="child">The child's id.</param>
+    /// <returns>The name.</returns>
+    internal static string ParentPedigreeName(string child)
+    {
+        return $"CHIL {child} parent pedigree";
+    }
+
+    /// <summary>
     /// Output GEDCOM format for this instance.
     /// </summary>
     /// <param name="sw">Where to output the data to.</param>
@@ -1210,7 +1227,12 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             // Each child's kept lines are named by the child, so they stay with the child when others are removed.
             OutputGedcom7LinesUnder(sw, $"CHIL {childID}", childID, Level + 2);
 
-            GedcomIndividualRecord child = (GedcomIndividualRecord)Database[childID];
+            foreach (var line in ParentPedigreeLines.GetValueOrDefault(childID) ?? [])
+            {
+                line.Output(sw, Level + 2);
+            }
+
+            var child = Database[childID] as GedcomIndividualRecord;
             if (child != null)
             {
                 // Only a mixed pedigree (one parent adoptive, one natural) is written here, as Family Tree
@@ -1219,6 +1241,8 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
                 GedcomFamilyLink link = null;
                 if (child.ChildInFamily(XrefId, out link))
                 {
+                    OutputGedcom7LinesUnder(sw, ParentPedigreeName(childID), link.ParentPedigrees, Level + 2);
+
                     switch (link.Pedigree)
                     {
                         case PedigreeLinkageType.FatherAdopted:
@@ -1311,6 +1335,8 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             sw.Write(" _MSTAT ");
             sw.Write(StartStatus.ToString());
         }
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>
