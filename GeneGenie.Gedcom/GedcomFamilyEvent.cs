@@ -188,6 +188,16 @@ public class GedcomFamilyEvent : GedcomEvent, IEquatable<GedcomFamilyEvent>
 
             HusbandAge.Output(sw, Level + 2);
         }
+        else if (HasGedcom7LinesUnder(sw, "HUSB", null))
+        {
+            // GEDCOM 7.0 allows an empty AGE with only a PHRASE under it, which the reader keeps whole, as it does an AGE
+            // it can't read, such as 25.
+            levelPlusOne ??= (Level + 1).ToString();
+            sw.Write(Environment.NewLine);
+            sw.Write(levelPlusOne);
+            sw.Write(" HUSB");
+            OutputGedcom7LinesUnder(sw, "HUSB", null, Level + 2);
+        }
 
         if (WifeAge != null)
         {
@@ -201,6 +211,14 @@ public class GedcomFamilyEvent : GedcomEvent, IEquatable<GedcomFamilyEvent>
             sw.Write(" WIFE ");
 
             WifeAge.Output(sw, Level + 2);
+        }
+        else if (HasGedcom7LinesUnder(sw, "WIFE", null))
+        {
+            levelPlusOne ??= (Level + 1).ToString();
+            sw.Write(Environment.NewLine);
+            sw.Write(levelPlusOne);
+            sw.Write(" WIFE");
+            OutputGedcom7LinesUnder(sw, "WIFE", null, Level + 2);
         }
     }
 

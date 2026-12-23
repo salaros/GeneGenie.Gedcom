@@ -29,4 +29,9 @@ public enum GedcomSex
 
     /// <summary>The individual is neuter.</summary>
     Neuter,
+
+    /// <summary>
+    /// The individual is intersex: GEDCOM 7.0's SEX X. GEDCOM 5.5.1 has no X, so it is written to 5.5.1 as U.
+    /// </summary>
+    Intersex,
 }

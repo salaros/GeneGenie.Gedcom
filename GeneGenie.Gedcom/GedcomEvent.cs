@@ -253,10 +253,12 @@ public class GedcomEvent : GedcomRecord, IComparable, IComparable<GedcomEvent>, 
     }
 
     /// <summary>
-    /// Gets or sets the name of the event.
+    /// Gets or sets the text after the event's tag, which is written back there: an EVEN's or FACT's
+    /// description, an attribute's value such as an occupation, or Y, which says an event happened though its date and
+    /// place aren't known.
     /// </summary>
     /// <value>
-    /// The name of the event.
+    /// The text after the event's tag, or null when there is none.
     /// </value>
     public string EventName
     {
@@ -583,6 +585,20 @@ public class GedcomEvent : GedcomRecord, IComparable, IComparable<GedcomEvent>, 
     }
 
     /// <summary>
+    /// Finds the event type written with a tag, such as Birth for BIRT. A tag that two types share, such as CENS, gives
+    /// the first of them.
+    /// </summary>
+    /// <param name="tag">The tag, such as BIRT.</param>
+    /// <param name="eventType">The event type, or GenericEvent when the tag is no event type's.</param>
+    /// <returns>True if the tag is an event type's.</returns>
+    internal static bool TryTagToType(string tag, out GedcomEventType eventType)
+    {
+        var index = Array.IndexOf(typeStrings, tag);
+        eventType = index < 0 ? GedcomEventType.GenericEvent : (GedcomEventType)index;
+        return index >= 0;
+    }
+
+    /// <summary>
     /// Attempts to determine a standard event type from a textual
     /// description.  Always returns GenericEvent if one can't be found
     /// even though where the string came from maybe a FACT.
@@ -872,7 +888,9 @@ public class GedcomEvent : GedcomRecord, IComparable, IComparable<GedcomEvent>, 
         if (!string.IsNullOrEmpty(eventName))
         {
             sw.Write(" ");
-            sw.Write(eventName);
+
+            // Text, so every at sign is doubled, and a line break is a CONT line. There is no length limit to split at.
+            Util.SplitLineText(sw, eventName, Level, int.MaxValue);
         }
 
         OutputStandard(sw);
@@ -889,7 +907,7 @@ public class GedcomEvent : GedcomRecord, IComparable, IComparable<GedcomEvent>, 
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" TYPE ");
-            sw.Write(classification);
+            Util.SplitLineText(sw, classification, Level + 1, int.MaxValue);
         }
 
         if (date != null)
@@ -917,8 +935,7 @@ public class GedcomEvent : GedcomRecord, IComparable, IComparable<GedcomEvent>, 
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" AGNC ");
-            string line = responsibleAgency.Replace("@", "@@");
-            sw.Write(line);
+            Util.SplitLineText(sw, responsibleAgency, Level + 1, int.MaxValue);
         }
 
         if (!string.IsNullOrEmpty(religiousAffiliation))
@@ -931,8 +948,7 @@ public class GedcomEvent : GedcomRecord, IComparable, IComparable<GedcomEvent>, 
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" RELI ");
-            string line = religiousAffiliation.Replace("@", "@@");
-            sw.Write(line);
+            Util.SplitLineText(sw, religiousAffiliation, Level + 1, int.MaxValue);
         }
 
         if (!string.IsNullOrEmpty(cause))
@@ -945,8 +961,7 @@ public class GedcomEvent : GedcomRecord, IComparable, IComparable<GedcomEvent>, 
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" CAUS ");
-            string line = cause.Replace("@", "@@");
-            sw.Write(line);
+            Util.SplitLineText(sw, cause, Level + 1, int.MaxValue);
         }
 
         if (RestrictionNotice != GedcomRestrictionNotice.None)
@@ -959,7 +974,7 @@ public class GedcomEvent : GedcomRecord, IComparable, IComparable<GedcomEvent>, 
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" RESN ");
-            sw.Write(RestrictionNotice.ToString());
+            sw.Write(RestrictionNoticeList(sw) ?? RestrictionNotice.ToString());
         }
 
         // Quality of data should only be on source citations according to

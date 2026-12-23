@@ -13,6 +13,10 @@ namespace GeneGenie.Gedcom.Parser;
 
 public class GedcomRecordWriter
 {
+    // The NAME of the submitter written for a GEDCOM 7.0 file's data without one, which GedcomSubmitterRecord also
+    // writes for a submitter with no name.
+    private const string UnknownSubmitterName = "Unknown";
+
     /// <summary>
     /// Initializes a new instance of the <see cref="GedcomRecordWriter"/> class.
     /// Create a GEDCOM writer for saving a database to a GEDCOM file.
@@ -106,6 +110,18 @@ public class GedcomRecordWriter
     }
 
     /// <summary>
+    /// Writes the GEDCOM 5.5.1 that <see cref="Gedcom7RecordWriter"/> migrates: the same as
+    /// <see cref="OutputGedcom(GedcomDatabase, Stream)"/>, except that a name writes only the name pieces that were given.
+    /// </summary>
+    /// <param name="database">The database to output.</param>
+    /// <param name="stream">The stream to write to, which is left open.</param>
+    internal static void OutputGedcomForMigration(GedcomDatabase database, Stream stream)
+    {
+        using var writer = new GedcomStreamWriter(stream, new UTF8Encoding(), 1024, true) { IsForGedcom7Writer = true };
+        new GedcomRecordWriter().Write(database, writer);
+    }
+
+    /// <summary>
     /// Outputs the currently set GedcomDatabase to the currently set file.
     /// </summary>
     public void WriteGedcom()
@@ -170,6 +186,18 @@ public class GedcomRecordWriter
             }
 
             record.Output(writer);
+            writer.Write(Environment.NewLine);
+        }
+
+        // The submitter the header of a GEDCOM 7.0 file's data without one points to in 5.5.1, written without
+        // adding it to the caller's database. It has only the NAME 5.5.1 requires, which the writer gives a
+        // submitter with no name.
+        if (header.Gedcom551PlaceholderSubmitterXRefID(writer) is { } submitterXRefID)
+        {
+            writer.Write(Environment.NewLine);
+            writer.Write($"0 @{submitterXRefID}@ SUBM");
+            writer.Write(Environment.NewLine);
+            writer.Write($"1 NAME {UnknownSubmitterName}");
             writer.Write(Environment.NewLine);
         }
 

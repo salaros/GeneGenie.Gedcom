@@ -259,10 +259,12 @@ public class GedcomPlace : GedcomRecord, IEquatable<GedcomPlace>, IComparable<Ge
     }
 
     /// <summary>
-    /// Outputs this instance as a GEDCOM record.
+    /// Writes only the PLAC line with the place's name, for GEDCOM 5.5.1's place of a source's recorded events
+    /// (SOURCE_RECORD: <c>+3 PLAC &lt;SOURCE_JURISDICTION_PLACE&gt;</c>), which has nothing under it. GEDCOM 7.0 made it
+    /// a full place structure.
     /// </summary>
     /// <param name="sw">The writer to output to.</param>
-    public override void Output(TextWriter sw)
+    internal void OutputName(TextWriter sw)
     {
         sw.Write(Environment.NewLine);
         sw.Write(Level.ToString());
@@ -270,11 +272,23 @@ public class GedcomPlace : GedcomRecord, IEquatable<GedcomPlace>, IComparable<Ge
 
         if (!string.IsNullOrEmpty(Name))
         {
-            string line = Name.Replace("@", "@@");
-            sw.Write(line);
+            // Every at sign doubled, and a line break set in code written as a CONT line.
+            Util.SplitLineText(sw, Name, Level, int.MaxValue);
         }
+    }
+
+    /// <summary>
+    /// Outputs this instance as a GEDCOM record.
+    /// </summary>
+    /// <param name="sw">The writer to output to.</param>
+    public override void Output(TextWriter sw)
+    {
+        OutputName(sw);
 
         OutputStandard(sw);
+
+        // A 7.0 LANG and TRAN are of the place name as read, so they are written only while that is unchanged.
+        OutputGedcom7LinesUnder(sw, "PLAC", Name, Level + 1);
 
         string levelPlusOne = null;
         string levelPlusTwo = null;
@@ -286,7 +300,7 @@ public class GedcomPlace : GedcomRecord, IEquatable<GedcomPlace>, IComparable<Ge
                 levelPlusOne = (Level + 1).ToString();
             }
 
-            string line = Form.Replace("@", "@@");
+            string line = Util.LineText(Form, Level + 1);
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" FORM ");
@@ -310,14 +324,14 @@ public class GedcomPlace : GedcomRecord, IEquatable<GedcomPlace>, IComparable<Ge
                 sw.Write(Environment.NewLine);
                 sw.Write(levelPlusOne);
                 sw.Write(" FONE ");
-                string line = variation.Value.Replace("@", "@@");
+                string line = Util.LineText(variation.Value, Level + 1);
                 sw.Write(line);
                 if (!string.IsNullOrEmpty(variation.VariationType))
                 {
                     sw.Write(Environment.NewLine);
                     sw.Write(levelPlusTwo);
                     sw.Write(" TYPE ");
-                    line = variation.VariationType.Replace("@", "@@");
+                    line = Util.LineText(variation.VariationType, Level + 2);
                     sw.Write(line);
                 }
             }
@@ -340,20 +354,20 @@ public class GedcomPlace : GedcomRecord, IEquatable<GedcomPlace>, IComparable<Ge
                 sw.Write(Environment.NewLine);
                 sw.Write(levelPlusOne);
                 sw.Write(" ROMN ");
-                string line = variation.Value.Replace("@", "@@");
+                string line = Util.LineText(variation.Value, Level + 1);
                 sw.Write(line);
                 if (!string.IsNullOrEmpty(variation.VariationType))
                 {
                     sw.Write(Environment.NewLine);
                     sw.Write(levelPlusTwo);
                     sw.Write(" TYPE ");
-                    line = variation.VariationType.Replace("@", "@@");
-                    sw.Write(variation.VariationType);
+                    line = Util.LineText(variation.VariationType, Level + 2);
+                    sw.Write(line);
                 }
             }
         }
 
-        if (!string.IsNullOrEmpty(Latitude) || !string.IsNullOrEmpty(Longitude))
+        if (!string.IsNullOrEmpty(Latitude) || !string.IsNullOrEmpty(Longitude) || KeptLinesUnder("MAP", null)?.Count > 0)
         {
             if (levelPlusOne == null)
             {
@@ -390,6 +404,8 @@ public class GedcomPlace : GedcomRecord, IEquatable<GedcomPlace>, IComparable<Ge
                 string line = Longitude.Replace("@", "@@");
                 sw.Write(line);
             }
+
+            OutputGedcom7LinesUnder(sw, "MAP", null, Level + 2);
         }
 
         if (!string.IsNullOrEmpty(LocationId))

@@ -14,6 +14,12 @@ namespace GeneGenie.Gedcom;
 
 public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitation>, IComparable<GedcomSourceCitation>, IComparable
 {
+    // GEDCOM 7.0's role for one its enumeration doesn't have, which a PHRASE describes.
+    private const string OtherRole = "OTHER";
+
+    // The roles GEDCOM 5.5.1 has as codes (ROLE_IN_EVENT); it writes any other as a descriptor in brackets.
+    private static readonly HashSet<string> Gedcom551Roles = new(StringComparer.OrdinalIgnoreCase) { "CHIL", "HUSB", "WIFE", "MOTH", "FATH", "SPOU" };
+
     private string source;
 
     // source citation fields
@@ -36,6 +42,12 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
     /// Gets or sets the parsed text. HACK.
     /// </summary>
     public StringBuilder ParsedText { get; set; }
+
+    /// <summary>
+    /// Gets the second and later TEXT lines read under the citation's DATA, with the lines under them, as GEDCOM
+    /// 5.5.1 and 7.0 both allow any number (TEXT_FROM_SOURCE {0:M}) and <see cref="Text"/> holds the first.
+    /// </summary>
+    internal List<GedcomCustomTag> FurtherTexts { get; } = [];
 
     /// <summary>
     /// Gets the type of the record.
@@ -344,8 +356,10 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" PAGE ");
-            string line = Page.Replace("@", "@@");
-            sw.Write(line);
+
+            // Every at sign doubled, and a line break, which 7.0 allows here, written as a CONT line.
+            Util.SplitLineText(sw, Page, Level + 1, int.MaxValue);
+            OutputGedcom7LinesUnder(sw, "PAGE", Page, Level + 2);
         }
 
         if (!string.IsNullOrEmpty(EventType))
@@ -358,8 +372,8 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" EVEN ");
-            string line = EventType.Replace("@", "@@");
-            sw.Write(line);
+            sw.Write(Util.LineText(EventType, Level + 1));
+            OutputGedcom7LinesUnder(sw, "EVEN", EventType, Level + 2);
 
             if (!string.IsNullOrEmpty(Role))
             {
@@ -371,12 +385,12 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
                 sw.Write(Environment.NewLine);
                 sw.Write(levelPlusTwo);
                 sw.Write(" ROLE ");
-                line = Role.Replace("@", "@@");
-                sw.Write(line);
+                sw.Write(Util.LineText(IsGedcom7DataForGedcom551(sw) ? Gedcom551Role(Role, KeptLinesUnder("ROLE", Role)) : Role, Level + 2));
+                OutputGedcom7LinesUnder(sw, "ROLE", Role, Level + 3);
             }
         }
 
-        if (Date != null || !string.IsNullOrEmpty(Text) || WebAddresses.Count > 0)
+        if (Date != null || !string.IsNullOrEmpty(Text) || FurtherTexts.Count > 0 || WebAddresses.Count > 0)
         {
             if (levelPlusOne == null)
             {
@@ -404,6 +418,12 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
                 sw.Write(" TEXT ");
 
                 Util.SplitLineText(sw, Text, Level + 2, 248);
+                OutputGedcom7LinesUnder(sw, "TEXT", Text, Level + 3);
+            }
+
+            foreach (var furtherText in FurtherTexts)
+            {
+                furtherText.Output(sw, Level + 2);
             }
 
             foreach (var webAddress in WebAddresses)
@@ -428,6 +448,9 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
             sw.Write(" QUAY ");
             sw.Write(((int)Certainty).ToString());
         }
+
+        // A 7.0 QUAY with an extension value, such as QUAY _HIGH, while Certainty is still unknown.
+        OutputGedcom7LinesUnder(sw, ExtensionValueName("QUAY"), Certainty, Level + 1);
     }
 
     /// <summary>
@@ -553,5 +576,30 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
             Role,
             Text,
         }.GetHashCode();
+    }
+
+    /// <summary>
+    /// Gets GEDCOM 5.5.1's ROLE_IN_EVENT for a GEDCOM 7.0 file's role: one 5.5.1 has as a code as it is, and any other
+    /// 7.0 role as a descriptor in brackets, which is OTHER's PHRASE or else the role in words. Another value, such as an
+    /// extension tag, is written as it is.
+    /// </summary>
+    /// <param name="gedcom7Role">The 7.0 role, such as GODP.</param>
+    /// <param name="linesUnderRole">The lines under the role, or null if there are none.</param>
+    /// <returns>The 5.5.1 role, such as (Godparent).</returns>
+    internal static string Gedcom551Role(string gedcom7Role, List<GedcomCustomTag> linesUnderRole)
+    {
+        var role = gedcom7Role.Trim();
+
+        if (Gedcom551Roles.Contains(role))
+        {
+            return gedcom7Role;
+        }
+
+        var phrase = string.Equals(role, OtherRole, StringComparison.OrdinalIgnoreCase)
+            ? linesUnderRole?.FirstOrDefault(line => line.Tag == "PHRASE")?.Text
+            : null;
+        var descriptor = Util.OnOneLine(phrase) ?? Parser.Gedcom7Enumerations.RoleInWords(role);
+
+        return descriptor == null ? gedcom7Role : $"({descriptor})";
     }
 }

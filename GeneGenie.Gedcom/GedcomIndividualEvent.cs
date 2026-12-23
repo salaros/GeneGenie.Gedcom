@@ -65,7 +65,8 @@ public class GedcomIndividualEvent : GedcomEvent
     }
 
     /// <summary>
-    /// Gets or sets the family in which an individual appears as a child.
+    /// Gets or sets the id of the family a birth, christening or adoption made the person a child of. It is written
+    /// under those three events only, as GEDCOM has FAMC under no others.
     /// </summary>
     public string Famc
     {
@@ -85,7 +86,8 @@ public class GedcomIndividualEvent : GedcomEvent
     }
 
     /// <summary>
-    /// Gets or sets the adoption type.
+    /// Gets or sets which parent of the family in <see cref="Famc"/> adopted the person. It is written only for an
+    /// adoption that has a family.
     /// </summary>
     public GedcomAdoptionType AdoptedBy
     {
@@ -242,5 +244,45 @@ public class GedcomIndividualEvent : GedcomEvent
         {
             Age.Output(sw, Level + 1);
         }
+        else
+        {
+            // GEDCOM 7.0 allows an empty AGE with only a PHRASE under it, which the reader keeps whole, as it does an AGE
+            // it can't read, such as 25.
+            OutputGedcom7LinesUnder(sw, "AGE", null, Level + 1);
+        }
+
+        if (!string.IsNullOrEmpty(Famc) && EventType is GedcomEventType.Birth or GedcomEventType.CHR or GedcomEventType.ADOP)
+        {
+            OutputFamily(sw);
+        }
+    }
+
+    private void OutputFamily(TextWriter sw)
+    {
+        sw.Write(Environment.NewLine);
+        sw.Write($"{Level + 1} FAMC @{Famc}@");
+
+        if (EventType == GedcomEventType.ADOP)
+        {
+            var adoptingParent = AdoptedBy switch
+            {
+                GedcomAdoptionType.Husband => "HUSB",
+                GedcomAdoptionType.Wife => "WIFE",
+                GedcomAdoptionType.HusbandAndWife => "BOTH",
+                _ => null,
+            };
+
+            if (adoptingParent != null)
+            {
+                sw.Write(Environment.NewLine);
+                sw.Write($"{Level + 2} ADOP {adoptingParent}");
+                OutputGedcom7LinesUnder(sw, "ADOP", AdoptedBy, Level + 3);
+            }
+
+            // A 7.0 ADOP with an extension value, such as ADOP _AUNT, while AdoptedBy is still unset.
+            OutputGedcom7LinesUnder(sw, ExtensionValueName("ADOP"), AdoptedBy, Level + 2);
+        }
+
+        OutputGedcom7LinesUnder(sw, "FAMC", Famc, Level + 2);
     }
 }

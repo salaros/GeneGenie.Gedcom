@@ -60,4 +60,24 @@ public enum SpouseSealingDateStatus
     /// Data for clearing ordinance request was insufficient.
     /// </summary>
     UNCLEARED = 8,
+
+    /// <summary>
+    /// Born in the covenant. Only GEDCOM 7.0 has it for a couple's sealing.
+    /// </summary>
+    BIC = 9,
+
+    /// <summary>
+    /// Died before the age of eight. Only GEDCOM 7.0 has it for a couple's sealing.
+    /// </summary>
+    CHILD = 10,
+
+    /// <summary>
+    /// Died before the age of one. Only GEDCOM 7.0 has it for a couple's sealing.
+    /// </summary>
+    INFANT = 11,
+
+    /// <summary>
+    /// Born dead. Only GEDCOM 7.0 has it for a couple's sealing.
+    /// </summary>
+    STILLBORN = 12,
 }

@@ -15,6 +15,9 @@ public abstract class GedcomRecord
 {
     private GedcomRestrictionNotice restrictionNotice;
 
+    // A RESN list as read, such as "CONFIDENTIAL, LOCKED", and the RestrictionNotice it was read as.
+    private (string Text, GedcomRestrictionNotice ReadAs)? restrictionNoticeList;
+
     /// <summary>
     /// The level.
     /// </summary>
@@ -57,6 +60,11 @@ public abstract class GedcomRecord
 
     // Created when first used, as most records have no custom tags.
     private List<GedcomCustomTag> customTags;
+
+    // GEDCOM 7.0 lines kept from under one of the record's values, such as a PHRASE under a family's HUSB pointer,
+    // by the name of the value they belong under, with the value as read. Created when first used, as only 7.0
+    // files have them.
+    private Dictionary<string, (object Value, List<GedcomCustomTag> Lines)> gedcom7LinesUnderValues;
 
     // Created when first used, as most records link to no multimedia.
     private List<GedcomMultimediaLink> multimediaLinks;
@@ -146,11 +154,26 @@ public abstract class GedcomRecord
     }
 
     /// <summary>
+    /// Gets the record's unique identifiers, which stay the same when the file is exported again, unlike
+    /// <see cref="XRefID"/>. GEDCOM 7.0 allows any number of them, as UID, on a person, family, multimedia,
+    /// repository, shared note, source or submitter record. They are read from UID on those records in a 7.0
+    /// file, and on a person from UID and from _UID, which many GEDCOM 5.5.1 programs write, in any file. The
+    /// GEDCOM 7.0 writer writes them as UID, and the GEDCOM 5.5.1 writer, which has no UID, as _UID.
+    /// </summary>
+    public List<string> UniqueIds { get; } = [];
+
+    /// <summary>
     /// Gets or sets a value indicating whether this record was read from a NOTE or OBJE inside a custom tag.
     /// The custom tag writes those lines itself, so the writer leaves the record out rather than saving
     /// a second, unlinked copy each time the file is saved.
     /// </summary>
     internal bool IsInsideCustomTag { get; set; }
+
+    /// <summary>
+    /// Gets the level <see cref="OutputStandard"/> writes the pointers to this record's notes at: one below the
+    /// record's own line.
+    /// </summary>
+    private protected virtual int NoteLevel => Level + 1;
 
     /// <summary>
     /// Gets or sets the x reference identifier.
@@ -234,7 +257,9 @@ public abstract class GedcomRecord
     }
 
     /// <summary>
-    /// Gets or sets the change date.
+    /// Gets or sets when this record was last changed, or when a note written in place or a citation under it was, if
+    /// that is later. A later change to a shared note or multimedia object it points to doesn't count, as that is a
+    /// record with a change date of its own.
     /// </summary>
     /// <value>
     /// The change date.
@@ -245,7 +270,6 @@ public abstract class GedcomRecord
         get
         {
             GedcomChangeDate realChangeDate = changeDate;
-            GedcomRecord record;
             GedcomChangeDate childChangeDate;
             if (Database == null)
             {
@@ -253,42 +277,21 @@ public abstract class GedcomRecord
                 throw new Exception("MISSING DATABASE: " + this.RecordType.ToString());
             }
 
+            // A note written in place is part of this record, so a change to it is a change to this record. A shared note
+            // and a multimedia object are records with a CHAN of their own (GEDCOM 5.5.1 and 7.0), so theirs aren't. A
+            // shared note may also point back here through its citations, which would never end.
             if (notes != null)
             {
                 foreach (string noteID in Notes)
                 {
-                    record = Database[noteID];
-                    if (record != null)
+                    if (Database[noteID] is GedcomNoteRecord { IsInline: true } note)
                     {
-                        childChangeDate = record.ChangeDate;
-                        if (childChangeDate != null && realChangeDate != null && childChangeDate > realChangeDate)
-                        {
-                            realChangeDate = childChangeDate;
-                        }
-                    }
-                    else
-                    {
-                        System.Diagnostics.Debug.WriteLine("Missing Note: " + noteID);
-                    }
-                }
-            }
+                        childChangeDate = note.ChangeDate;
 
-            if (multimedia != null)
-            {
-                foreach (string mediaID in Multimedia)
-                {
-                    record = Database[mediaID];
-                    if (record != null)
-                    {
-                        childChangeDate = record.ChangeDate;
                         if (childChangeDate != null && realChangeDate != null && childChangeDate > realChangeDate)
                         {
                             realChangeDate = childChangeDate;
                         }
-                    }
-                    else
-                    {
-                        System.Diagnostics.Debug.WriteLine("Missing Media: " + mediaID);
                     }
                 }
             }
@@ -763,29 +766,33 @@ public abstract class GedcomRecord
             sw.Write(" CHAN ");
 
             ChangeDate.Output(sw);
+
+            // Extension structures kept from under CHAN, beside its DATE.
+            ChangeDate.OutputGedcom7LinesUnder(sw, "CHAN", null, Level + 2);
         }
 
         if (notes != null)
         {
-            if (levelPlusOne == null)
+            foreach (var (position, noteID) in Notes.Index())
             {
-                levelPlusOne = (Level + 1).ToString();
-            }
-
-            foreach (string noteID in Notes)
-            {
+                OutputVoidPointersAt(sw, "NOTE", position, Level + 1);
                 sw.Write(Environment.NewLine);
-                sw.Write("{0} NOTE @{1}@", levelPlusOne, noteID);
+                sw.Write("{0} NOTE @{1}@", NoteLevel, noteID);
             }
         }
+
+        OutputVoidPointersAfter(sw, "NOTE", notes?.Count ?? 0, Level + 1);
 
         if (sources != null)
         {
-            foreach (GedcomSourceCitation citation in Sources)
+            foreach (var (position, citation) in Sources.Index())
             {
+                OutputVoidPointersAt(sw, "SOUR", position, Level + 1);
                 citation.Output(sw);
             }
         }
+
+        OutputVoidPointersAfter(sw, "SOUR", sources?.Count ?? 0, Level + 1);
 
         if (multimedia != null)
         {
@@ -798,8 +805,9 @@ public abstract class GedcomRecord
             // record keep their own details.
             var unwritten = multimediaLinks?.ToList() ?? [];
 
-            foreach (string multimediaID in Multimedia)
+            foreach (var (position, multimediaID) in Multimedia.Index())
             {
+                OutputVoidPointersAt(sw, "OBJE", position, Level + 1);
                 sw.Write(Environment.NewLine);
                 sw.Write("{0} OBJE @{1}@", levelPlusOne, multimediaID);
 
@@ -813,6 +821,8 @@ public abstract class GedcomRecord
             }
         }
 
+        OutputVoidPointersAfter(sw, "OBJE", multimedia?.Count ?? 0, Level + 1);
+
         if (!string.IsNullOrEmpty(UserReferenceNumber))
         {
             if (levelPlusOne == null)
@@ -823,15 +833,15 @@ public abstract class GedcomRecord
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" REFN ");
-            string line = UserReferenceNumber.Replace("@", "@@");
+            string line = Util.LineText(UserReferenceNumber, Level + 1);
             sw.Write(line);
 
             if (!string.IsNullOrEmpty(UserReferenceType))
             {
                 sw.Write(Environment.NewLine);
                 sw.Write((Level + 2).ToString());
-                sw.Write(" REFN ");
-                line = UserReferenceType.Replace("@", "@@");
+                sw.Write(" TYPE ");
+                line = Util.LineText(UserReferenceType, Level + 2);
                 sw.Write(line);
             }
         }
@@ -846,8 +856,19 @@ public abstract class GedcomRecord
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" RIN ");
-            string line = AutomatedRecordId.Replace("@", "@@");
+            var line = Util.LineText(AutomatedRecordId, Level + 1);
             sw.Write(line);
+        }
+
+        // GEDCOM 5.5.1 has no UID tag, so unique ids are written to it as _UID, which most programs read.
+        var uniqueIdTag = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } ? " UID " : " _UID ";
+
+        foreach (var uniqueId in UniqueIds)
+        {
+            sw.Write(Environment.NewLine);
+            sw.Write(Level + 1);
+            sw.Write(uniqueIdTag);
+            sw.Write(Util.LineText(uniqueId, Level + 1));
         }
 
         OutputCustomTags(sw, Level + 1);
@@ -866,9 +887,180 @@ public abstract class GedcomRecord
             return;
         }
 
-        foreach (var customTag in customTags)
+        foreach (var customTag in customTags.Where(customTag => customTag.SameTagPosition == null))
         {
             customTag.Output(sw, level);
         }
+    }
+
+    /// <summary>
+    /// Writes the GEDCOM 7.0 void pointers with a tag that were read at a position among the record's values with
+    /// that tag, such as a <c>CHIL @VOID@</c> read after the first child, which goes before the second. The record
+    /// calls it before writing each value, and <see cref="OutputVoidPointersAfter"/> after the last.
+    /// </summary>
+    /// <param name="sw">The writer to output to.</param>
+    /// <param name="tag">The values' tag, such as CHIL.</param>
+    /// <param name="position">The number of values with the tag written so far.</param>
+    /// <param name="level">The level to write the pointers at.</param>
+    internal void OutputVoidPointersAt(TextWriter sw, string tag, int position, int level)
+    {
+        OutputVoidPointers(sw, tag, level, readPosition => readPosition == position);
+    }
+
+    /// <summary>
+    /// Writes the GEDCOM 7.0 void pointers with a tag that were read after as many of the record's values with that
+    /// tag as it has now, or more, so they follow the last value, even when values have been removed since.
+    /// </summary>
+    /// <param name="sw">The writer to output to.</param>
+    /// <param name="tag">The values' tag, such as CHIL.</param>
+    /// <param name="count">The number of values with the tag written.</param>
+    /// <param name="level">The level to write the pointers at.</param>
+    internal void OutputVoidPointersAfter(TextWriter sw, string tag, int count, int level)
+    {
+        OutputVoidPointers(sw, tag, level, readPosition => readPosition >= count);
+    }
+
+    /// <summary>
+    /// Keeps a RESN list as read, such as <c>CONFIDENTIAL, LOCKED</c>, which GEDCOM 7.0 allows. Call it after
+    /// setting <see cref="RestrictionNotice"/> to the value the list is read as.
+    /// </summary>
+    /// <param name="text">The RESN payload as read.</param>
+    internal void KeepRestrictionNoticeList(string text)
+    {
+        restrictionNoticeList = (text, RestrictionNotice);
+    }
+
+    /// <summary>
+    /// Gets the RESN list kept by <see cref="KeepRestrictionNoticeList"/>, for the GEDCOM 7.0 writer to write while
+    /// <see cref="RestrictionNotice"/> is unchanged. GEDCOM 5.5.1's RESN holds one value.
+    /// </summary>
+    /// <param name="sw">The writer that writes the RESN.</param>
+    /// <returns>The list as read, or null when the writer writes <see cref="RestrictionNotice"/>.</returns>
+    internal string RestrictionNoticeList(TextWriter sw)
+    {
+        var isWritten = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true }
+            && restrictionNoticeList is { } list && list.ReadAs == RestrictionNotice;
+
+        return isWritten ? restrictionNoticeList.Value.Text : null;
+    }
+
+    /// <summary>
+    /// Gets the GEDCOM 7.0 lines kept from under one of this record's values, which the record has a property
+    /// for but whose lines it doesn't model, such as the PHRASE under a family's HUSB pointer. The lines describe
+    /// the value as it was read, so they are kept with it and written only while the value is unchanged.
+    /// </summary>
+    /// <param name="name">Names the value, such as HUSB; the reader and the writer must use the same name.</param>
+    /// <param name="value">The value as read, such as the husband's id.</param>
+    /// <returns>The lines, which the caller may add to.</returns>
+    internal List<GedcomCustomTag> Gedcom7LinesUnder(string name, object value)
+    {
+        gedcom7LinesUnderValues ??= [];
+
+        if (!gedcom7LinesUnderValues.TryGetValue(name, out var kept) || !Equals(kept.Value, value))
+        {
+            kept = (value, []);
+            gedcom7LinesUnderValues[name] = kept;
+        }
+
+        return kept.Lines;
+    }
+
+    /// <summary>
+    /// Names, for <see cref="Gedcom7LinesUnder"/>, a GEDCOM 7.0 enumeration line whose value is an extension tag, such
+    /// as <c>SEX _Q</c>, which 7.0 allows in every enumeration but the record's property has no value for. The whole
+    /// line is kept with the property's value as read, so it is written in place of the property only while the
+    /// property is unchanged.
+    /// </summary>
+    /// <param name="tag">The enumeration's tag, such as SEX.</param>
+    /// <returns>The name.</returns>
+    internal static string ExtensionValueName(string tag)
+    {
+        return $"{tag} extension value";
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the writer writes GEDCOM 5.5.1 from a GEDCOM 7.0 file's data, whose values
+    /// may be in a form only 7.0 has, such as a BCE epoch, a language tag or a media type, so they are written in
+    /// 5.5.1's form. A 5.5.1 file's data is written as read.
+    /// </summary>
+    /// <param name="sw">The writer to output to.</param>
+    /// <returns>True if the record's database was read from a 7.0 file and the writer isn't the 7.0 writer.</returns>
+    internal bool IsGedcom7DataForGedcom551(TextWriter sw)
+    {
+        return Database?.IsReadFromGedcom7 == true && sw is not Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether <see cref="OutputGedcom7LinesUnder"/> would write lines for a value.
+    /// </summary>
+    /// <param name="sw">The writer that would write them.</param>
+    /// <param name="name">Names the value, as the reader named it.</param>
+    /// <param name="value">The value as it is now.</param>
+    /// <returns>
+    /// True if lines are kept for the value as it is now, and the writer is the GEDCOM 7.0 writer or GEDCOM 5.5.1 has at
+    /// least one of them.
+    /// </returns>
+    internal bool HasGedcom7LinesUnder(TextWriter sw, string name, object value)
+    {
+        var isForGedcom7Writer = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+
+        return KeptLinesUnder(name, value)?.Exists(line => isForGedcom7Writer || !line.IsGedcom7Only) == true;
+    }
+
+    /// <summary>
+    /// Writes the lines <see cref="Gedcom7LinesUnder"/> keeps for a value, straight after the value's line, if the
+    /// value is still the one they were read under. Lines that only GEDCOM 7.0 has there, such as a PHRASE, are
+    /// written only for the GEDCOM 7.0 writer; extension structures are written for both writers.
+    /// </summary>
+    /// <param name="sw">The writer to output to.</param>
+    /// <param name="name">Names the value, as the reader named it.</param>
+    /// <param name="value">The value as it is now.</param>
+    /// <param name="level">The level to write the lines at, one below the value's line.</param>
+    internal void OutputGedcom7LinesUnder(TextWriter sw, string name, object value, int level)
+    {
+        foreach (var line in KeptLinesUnder(name, value) ?? [])
+        {
+            line.Output(sw, level);
+        }
+    }
+
+    // Writes the custom tags with a tag whose position among the record's values with that tag passes the test.
+    private void OutputVoidPointers(TextWriter sw, string tag, int level, Func<int, bool> isAtPosition)
+    {
+        if (customTags == null)
+        {
+            return;
+        }
+
+        var voidPointers = customTags.Where(customTag => customTag.Tag == tag
+            && customTag.SameTagPosition is int position && isAtPosition(position));
+
+        foreach (var customTag in voidPointers)
+        {
+            customTag.Output(sw, level);
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether anything that any record may have is under this one: a note, a citation, a
+    /// multimedia object, a custom tag or a line kept as read.
+    /// </summary>
+    protected bool HasSubstructures => notes is { Count: > 0 } || sources is { Count: > 0 } || multimedia is { Count: > 0 }
+        || customTags is { Count: > 0 } || gedcom7LinesUnderValues?.Values.Any(kept => kept.Lines.Count > 0) == true;
+
+    /// <summary>
+    /// Gets the lines kept under a value without starting a list for it, as <see cref="Gedcom7LinesUnder"/> does.
+    /// </summary>
+    /// <param name="name">Names the value, as the reader named it.</param>
+    /// <param name="value">The value as it is now.</param>
+    /// <returns>The lines, or null if there are none or the value has changed since they were read.</returns>
+    internal List<GedcomCustomTag> KeptLinesUnder(string name, object value)
+    {
+        if (gedcom7LinesUnderValues == null || !gedcom7LinesUnderValues.TryGetValue(name, out var kept) || !Equals(kept.Value, value))
+        {
+            return null;
+        }
+
+        return kept.Lines;
     }
 }

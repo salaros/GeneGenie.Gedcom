@@ -13,7 +13,21 @@ namespace GeneGenie.Gedcom;
 
 public static class Util
 {
-    private static readonly string[] NewLineArray = { Environment.NewLine };
+    /// <summary>
+    /// What ends a line of GEDCOM: CR, LF or both (GEDCOM 7.0's EOL), with both first, so they count as one break. Another
+    /// line break Unicode has, such as U+2028, is text.
+    /// </summary>
+    internal static readonly string[] NewLineArray = ["\r\n", "\n", "\r"];
+
+    /// <summary>
+    /// Writes text over several lines on one, with spaces for the line breaks.
+    /// </summary>
+    /// <param name="text">The text, or null.</param>
+    /// <returns>The text on one line, or null.</returns>
+    internal static string OnOneLine(string text)
+    {
+        return text == null ? null : string.Join(' ', text.Split(NewLineArray, StringSplitOptions.None));
+    }
 
     /// <summary>
     /// Generates a soundex string for the passed value.
@@ -115,6 +129,17 @@ public static class Util
         }
 
         return count;
+    }
+
+    /// <summary>
+    /// Gets text as it is written after a tag, with its at signs doubled and each further line on a CONT line.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="level">The level of the line the text is on. The CONT lines are one level below it.</param>
+    /// <returns>The text to write.</returns>
+    internal static string LineText(string text, int level)
+    {
+        return string.Join($"{Environment.NewLine}{level + 1} CONT ", text.Replace("@", "@@").Split(NewLineArray, StringSplitOptions.None));
     }
 
     /// <summary>
@@ -223,11 +248,12 @@ public static class Util
 
         while (line.Length > maxLen)
         {
-            int space = line.LastIndexOf(" ", maxLen - 1, maxLen);
+            // CONT puts a line break in place of the space it splits on. CONC must keep every
+            // character, so it splits inside a word instead.
+            int space = cont ? line.LastIndexOf(" ", maxLen - 1, maxLen) : ConcSplitPoint(line, maxLen);
 
-            // can't split it, just output the line,
-            // TODO: this becomes invalid gedcom, should split in a word
-            // according to the spec
+            // Only the CONT path gets here: there is no space to break the line on, so it is written
+            // whole, which is longer than the spec allows.
             if (space == -1)
             {
                 if (firstSplit)
@@ -275,7 +301,7 @@ public static class Util
                     sw.Write(tmp);
                 }
 
-                line = line.Substring(space + 1);
+                line = line.Substring(cont ? space + 1 : space);
 
                 splits++;
             }
@@ -299,5 +325,31 @@ public static class Util
             sw.Write(" CONC ");
             sw.Write(line);
         }
+    }
+
+    /// <summary>
+    /// Finds where to split text for a CONC line, at most <paramref name="maxLen"/> characters in. GEDCOM
+    /// 5.5.1 says not to split on a space, because some readers trim the spaces at the ends of a line,
+    /// so the split goes between two characters that aren't spaces. It also doesn't go between two at
+    /// signs, which would separate an escaped @@ into two lines, or between the two halves of a UTF-16
+    /// surrogate pair, which UTF-8 can't encode apart.
+    /// </summary>
+    /// <param name="line">The text to split, longer than <paramref name="maxLen"/>.</param>
+    /// <param name="maxLen">The longest the first part may be.</param>
+    /// <returns>The length of the first part.</returns>
+    private static int ConcSplitPoint(string line, int maxLen)
+    {
+        for (var split = maxLen; split > 1; split--)
+        {
+            var before = line[split - 1];
+            var after = line[split];
+
+            if (before != ' ' && after != ' ' && !(before == '@' && after == '@') && !char.IsHighSurrogate(before))
+            {
+                return split;
+            }
+        }
+
+        return char.IsHighSurrogate(line[maxLen - 1]) ? maxLen - 1 : maxLen;
     }
 }

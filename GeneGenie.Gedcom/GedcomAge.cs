@@ -15,11 +15,23 @@ namespace GeneGenie.Gedcom;
 
 public class GedcomAge
 {
+    private const int DaysPerWeek = 7;
+
     private int equality = 0; // -1 if <, 0 if =, 1 if >
 
     private int years = -1;
     private int months = -1;
     private int days = -1;
+
+    private int weeks = -1;
+
+    // The GEDCOM 5.5.1 age word (CHILD, INFANT or STILLBORN) the age was read from, written back in place
+    // of the numbers it stands for. Null when the age wasn't read from a word, or has changed since.
+    private string word;
+
+    // GEDCOM 7.0 lines kept from under the AGE line, such as a PHRASE. Created when first used, and dropped when the
+    // age changes, as they describe the age as read.
+    private List<GedcomCustomTag> gedcom7Lines;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GedcomAge"/> class.
@@ -49,6 +61,7 @@ public class GedcomAge
             if (value != equality)
             {
                 equality = value;
+                word = null;
                 Changed();
             }
         }
@@ -61,7 +74,7 @@ public class GedcomAge
     {
         get
         {
-            return equality == 0 && years == 0 && months == 0 && days == 0;
+            return equality == 0 && years == 0 && months == 0 && TotalDays() == 0;
         }
     }
 
@@ -102,6 +115,7 @@ public class GedcomAge
             if (value != years)
             {
                 years = value;
+                word = null;
                 Changed();
             }
         }
@@ -122,13 +136,38 @@ public class GedcomAge
             if (value != months)
             {
                 months = value;
+                word = null;
                 Changed();
             }
         }
     }
 
     /// <summary>
-    /// Gets or sets the day portion of the individual's age.
+    /// Gets or sets the week portion of the individual's age, between its months and days, as a GEDCOM 7.0 age can give
+    /// it. -1 when the age gives no weeks. GEDCOM 5.5.1 has no weeks, so the GEDCOM 5.5.1 writer writes them as days,
+    /// 7 to a week, together with <see cref="Days"/>.
+    /// </summary>
+    public int Weeks
+    {
+        get
+        {
+            return weeks;
+        }
+
+        set
+        {
+            if (value != weeks)
+            {
+                weeks = value;
+                word = null;
+                Changed();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets the day portion of the individual's age, besides any <see cref="Weeks"/>, so <c>1w 30d</c> gives 30
+    /// and <c>3w</c> gives -1.
     /// </summary>
     public int Days
     {
@@ -142,6 +181,7 @@ public class GedcomAge
             if (value != days)
             {
                 days = value;
+                word = null;
                 Changed();
             }
         }
@@ -159,12 +199,19 @@ public class GedcomAge
     {
         GedcomAge age = null;
 
+        if (string.IsNullOrEmpty(str))
+        {
+            // GEDCOM 7 allows an empty age, given only by a PHRASE under it. It gives no duration to read.
+            return age;
+        }
+
         if (string.Compare(str, "INFANT", true) == 0)
         {
             age = new GedcomAge();
             age.Database = database;
             age.Equality = -1;
             age.Years = 1;
+            age.word = "INFANT";
         }
         else if (string.Compare(str, "CHILD", true) == 0)
         {
@@ -172,6 +219,7 @@ public class GedcomAge
             age.Database = database;
             age.Equality = -1;
             age.Years = 8;
+            age.word = "CHILD";
         }
         else if (string.Compare(str, "STILLBORN", true) == 0)
         {
@@ -181,6 +229,7 @@ public class GedcomAge
             age.Years = 0;
             age.Months = 0;
             age.Days = 0;
+            age.word = "STILLBORN";
         }
         else
         {
@@ -202,6 +251,7 @@ public class GedcomAge
             int year = -1;
             int month = -1;
             int day = -1;
+            int week = -1;
             while (isAge && (off < str.Length))
             {
                 char c = str[off];
@@ -252,6 +302,19 @@ public class GedcomAge
                             val = -1;
                         }
                     }
+                    else if (c == 'W' || c == 'w')
+                    {
+                        // GEDCOM 7 only.
+                        if (week != -1)
+                        {
+                            isAge = false;
+                        }
+                        else
+                        {
+                            week = val;
+                            val = -1;
+                        }
+                    }
                     else if (c == 'D' || c == 'd')
                     {
                         if (day != -1)
@@ -273,7 +336,7 @@ public class GedcomAge
                 off++;
             }
 
-            isAge &= year != -1 || month != -1 || day != -1;
+            isAge &= year != -1 || month != -1 || week != -1 || day != -1;
 
             if (isAge)
             {
@@ -283,6 +346,7 @@ public class GedcomAge
                 age.Years = year;
                 age.Months = month;
                 age.Days = day;
+                age.Weeks = week;
             }
         }
 
@@ -300,11 +364,13 @@ public class GedcomAge
         tw.Write(level);
         tw.Write(" AGE ");
 
-        // never write out INFANT CHILD, this potentially loses information,
-        // always write out < 1 or < 8  and includes months days if set
-        if (StillBorn)
+        // An age read from a word, and not changed since, is written as that word.
+        // Otherwise, never write out INFANT CHILD or STILLBORN, this potentially loses information,
+        // always write out < 1 or < 8  and includes months days if set. An age of 0y 0m 0d doesn't say that the child
+        // was born dead, so it is written as numbers too.
+        if (word != null)
         {
-            tw.Write("STILLBORN");
+            tw.Write(word);
         }
         else
         {
@@ -328,19 +394,49 @@ public class GedcomAge
                 tw.Write(Months.ToString());
                 tw.Write("m ");
             }
-            else if (Days != -1)
+
+            // GEDCOM 5.5.1 has no weeks, so only the GEDCOM 7.0 writer writes them; the GEDCOM 5.5.1 writer writes them
+            // in the days.
+            if (weeks != -1 && tw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true })
             {
-                tw.Write(Days.ToString());
+                tw.Write(weeks.ToString());
+                tw.Write("w ");
+
+                if (days != -1)
+                {
+                    tw.Write(days.ToString());
+                    tw.Write("d");
+                }
+            }
+            else if (TotalDays() != -1)
+            {
+                tw.Write(TotalDays().ToString());
                 tw.Write("d");
             }
         }
+
+        if (gedcom7Lines != null)
+        {
+            foreach (var line in gedcom7Lines)
+            {
+                line.Output(tw, level + 1);
+            }
+        }
     }
+
+    /// <summary>
+    /// Gets the GEDCOM 7.0 lines kept from under the AGE line, such as a PHRASE, which are written after the age
+    /// for the GEDCOM 7.0 writer only.
+    /// </summary>
+    internal List<GedcomCustomTag> Gedcom7Lines => gedcom7Lines ??= [];
 
     /// <summary>
     /// Called after one of the date elements for this instance is changed.
     /// </summary>
     protected virtual void Changed()
     {
+        gedcom7Lines = null;
+
         if (Database == null)
         {
             // System.Console.WriteLine("Changed() called on record with no database set");
@@ -363,5 +459,12 @@ public class GedcomAge
             ChangeDate.Date1 = now.ToString("dd MMM yyyy");
             ChangeDate.Time = now.ToString("hh:mm:ss");
         }
+    }
+
+    // The days the age gives in all, counting its weeks as days, 7 to a week, as GEDCOM 5.5.1, which has no weeks,
+    // writes them. -1 when the age gives neither weeks nor days.
+    private int TotalDays()
+    {
+        return weeks == -1 ? days : (weeks * DaysPerWeek) + Math.Max(days, 0);
     }
 }

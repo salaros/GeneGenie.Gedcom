@@ -21,6 +21,11 @@ public class GedcomRecordedEvent : IComparable<GedcomRecordedEvent>, IComparable
 
     private GedcomChangeDate changeDate;
 
+    // The list as read, such as "DEAT, _CHILD", and the types read from it. The list is written as read while the
+    // types are unchanged, so a value with no event type, such as an extension tag, isn't lost.
+    private string typesAsRead;
+    private List<GedcomEventType> typesWhenRead;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="GedcomRecordedEvent"/> class.
     /// </summary>
@@ -120,6 +125,37 @@ public class GedcomRecordedEvent : IComparable<GedcomRecordedEvent>, IComparable
                 Changed();
             }
         }
+    }
+
+    /// <summary>
+    /// Gets the lines under the recorded events that the library has no property for, such as a program's own
+    /// <c>_CREATOR</c>, with the lines under them, so they are written back.
+    /// </summary>
+    internal List<GedcomCustomTag> CustomTags { get; } = [];
+
+    /// <summary>
+    /// Keeps the list of event types as read, to be written while <see cref="Types"/> holds the types read from it.
+    /// </summary>
+    /// <param name="text">The list, such as <c>DEAT, _CHILD</c>.</param>
+    internal void KeepTypesAsRead(string text)
+    {
+        typesAsRead = text;
+        typesWhenRead = Types.ToList();
+    }
+
+    /// <summary>
+    /// Gets the list of event types to write: as read while the types are unchanged, otherwise the tag of each type with
+    /// a comma between them.
+    /// </summary>
+    /// <returns>The list, such as <c>BIRT,CHR</c>.</returns>
+    internal string TypesText()
+    {
+        if (typesAsRead != null && Types.SequenceEqual(typesWhenRead))
+        {
+            return typesAsRead;
+        }
+
+        return string.Join(",", Types.Select(GedcomEvent.TypeToTag));
     }
 
     /// <summary>

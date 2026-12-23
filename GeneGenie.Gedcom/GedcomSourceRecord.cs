@@ -16,6 +16,14 @@ namespace GeneGenie.Gedcom;
 public class GedcomSourceRecord : GedcomRecord, IComparable, IComparable<GedcomSourceRecord>, IEquatable<GedcomSourceRecord>
 {
     /// <summary>
+    /// How far below the record the lines under its DATA.EVEN are: SOURCE_RECORD's level 3.
+    /// </summary>
+    internal const int DataEventLineDepth = 3;
+
+    // The longest SOURCE_FILED_BY_ENTRY 5.5.1 allows on one line (ged551.pdf, size 1:60).
+    private const int MaxFiledByLength = 60;
+
+    /// <summary>
     /// The events recorded.
     /// </summary>
     private ObservableCollection<GedcomRecordedEvent> eventsRecorded;
@@ -541,9 +549,11 @@ public class GedcomSourceRecord : GedcomRecord, IComparable, IComparable<GedcomS
         string levelPlusOne = null;
         string levelPlusTwo = null;
 
+        // DATA is written for the extension structures kept from under it too, though it then has no other lines.
         if (!string.IsNullOrEmpty(Agency) ||
             (DataNotes != null && DataNotes.Count > 0) ||
-            EventsRecorded.Count > 0)
+            EventsRecorded.Count > 0 ||
+            KeptLinesUnder("DATA", null)?.Count > 0)
         {
             if (levelPlusOne == null)
             {
@@ -564,8 +574,9 @@ public class GedcomSourceRecord : GedcomRecord, IComparable, IComparable<GedcomS
                 tw.Write(Environment.NewLine);
                 tw.Write(levelPlusTwo);
                 tw.Write(" AGNC ");
-                string line = Agency.Replace("@", "@@");
+                string line = Util.LineText(Agency, Level + 2);
                 tw.Write(line);
+                OutputGedcom7LinesUnder(tw, "AGNC", Agency, Level + 3);
             }
 
             if (DataNotes != null)
@@ -598,30 +609,31 @@ public class GedcomSourceRecord : GedcomRecord, IComparable, IComparable<GedcomS
                     tw.Write(Environment.NewLine);
                     tw.Write(levelPlusTwo);
                     tw.Write(" EVEN ");
-                    bool first = true;
-
-                    foreach (GedcomEventType eventType in recordedEvent.Types)
-                    {
-                        if (!first)
-                        {
-                            tw.Write(",");
-                        }
-
-                        tw.Write(GedcomEvent.TypeToTag(eventType));
-                        first = false;
-                    }
+                    tw.Write(recordedEvent.TypesText());
 
                     if (recordedEvent.Date != null)
                     {
                         recordedEvent.Date.Output(tw);
                     }
 
-                    if (recordedEvent.Place != null)
+                    // A GEDCOM 7.0 file's place here is a full place structure, of which 5.5.1 has only the name.
+                    if (recordedEvent.Place != null && IsGedcom7DataForGedcom551(tw))
+                    {
+                        recordedEvent.Place.OutputName(tw);
+                    }
+                    else if (recordedEvent.Place != null)
                     {
                         recordedEvent.Place.Output(tw);
                     }
+
+                    foreach (var customTag in recordedEvent.CustomTags)
+                    {
+                        customTag.Output(tw, Level + DataEventLineDepth);
+                    }
                 }
             }
+
+            OutputGedcom7LinesUnder(tw, "DATA", null, Level + 2);
         }
 
         if (!string.IsNullOrEmpty(Originator))
@@ -648,6 +660,7 @@ public class GedcomSourceRecord : GedcomRecord, IComparable, IComparable<GedcomS
             tw.Write(levelPlusOne);
             tw.Write(" TITL ");
             Util.SplitLineText(tw, Title, Level + 1, 248);
+            OutputGedcom7LinesUnder(tw, "TITL", Title, Level + 2);
         }
 
         if (!string.IsNullOrEmpty(FiledBy))
@@ -660,7 +673,8 @@ public class GedcomSourceRecord : GedcomRecord, IComparable, IComparable<GedcomS
             tw.Write(Environment.NewLine);
             tw.Write(levelPlusOne);
             tw.Write(" ABBR ");
-            Util.SplitLineText(tw, FiledBy, Level + 1, 60, 1, true);
+            // Longer text is split over CONC lines, which keep every character.
+            Util.SplitLineText(tw, FiledBy, Level + 1, MaxFiledByLength);
         }
 
         if (!string.IsNullOrEmpty(PublicationFacts))
@@ -687,15 +701,19 @@ public class GedcomSourceRecord : GedcomRecord, IComparable, IComparable<GedcomS
             tw.Write(levelPlusOne);
             tw.Write(" TEXT ");
             Util.SplitLineText(tw, Text, Level + 1, 248);
+            OutputGedcom7LinesUnder(tw, "TEXT", Text, Level + 2);
         }
 
         if (RepositoryCitations != null)
         {
-            foreach (GedcomRepositoryCitation citation in RepositoryCitations)
+            foreach (var (position, citation) in RepositoryCitations.Index())
             {
+                OutputVoidPointersAt(tw, "REPO", position, Level + 1);
                 citation.Output(tw);
             }
         }
+
+        OutputVoidPointersAfter(tw, "REPO", RepositoryCitations.Count, Level + 1);
     }
 
     /// <summary>

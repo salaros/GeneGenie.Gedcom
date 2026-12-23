@@ -306,10 +306,11 @@ public class GedcomSpouseSealingRecord : GedcomRecord, IComparable, IComparable<
     {
         tw.WriteLine();
         tw.Write(Level.ToString());
-        tw.Write(" SLGS ");
+        tw.Write(" SLGS");
 
         if (!string.IsNullOrEmpty(Description))
         {
+            tw.Write(" ");
             tw.Write(Description);
         }
 
@@ -318,7 +319,12 @@ public class GedcomSpouseSealingRecord : GedcomRecord, IComparable, IComparable<
             date.Output(tw);
         }
 
-        if (place != null)
+        // A GEDCOM 7.0 file's place here is a full place structure, of which 5.5.1 has only the name.
+        if (place != null && IsGedcom7DataForGedcom551(tw))
+        {
+            place.OutputName(tw);
+        }
+        else if (place != null)
         {
             place.Output(tw);
         }
@@ -332,24 +338,37 @@ public class GedcomSpouseSealingRecord : GedcomRecord, IComparable, IComparable<
             tw.Write(templeCode);
         }
 
-        if (status != SpouseSealingDateStatus.NotSet)
+        var isForGedcom7Writer = tw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+
+        if (status != SpouseSealingDateStatus.NotSet && (isForGedcom7Writer || !IsGedcom7Status(status)))
         {
             tw.WriteLine();
             tw.Write(levelPlusOne);
             tw.Write(" STAT ");
             tw.Write(EnumHelper.ToDescription(status));
 
+            // Both 5.5.1 and 7.0 give the status's date as a DATE directly under STAT, not under a CHAN. Only 7.0 has a
+            // TIME under it.
             if (StatusChangeDate != null)
             {
-                var levelPlusTwo = (Level + 2).ToString();
-
-                tw.Write(Environment.NewLine);
-                tw.Write(levelPlusTwo);
-                tw.Write(" CHAN ");
-                StatusChangeDate.Output(tw);
+                StatusChangeDate.OutputWithoutGedcom7Time(tw);
             }
         }
 
+        // A 7.0 STAT with an extension value, such as STAT _MAYBE, with its DATE, while Status is still unset.
+        OutputGedcom7LinesUnder(tw, ExtensionValueName("STAT"), status, Level + 1);
+
         OutputStandard(tw);
+    }
+
+    /// <summary>
+    /// Tells whether only GEDCOM 7.0 has a status for a couple's sealing.
+    /// </summary>
+    /// <param name="status">The status.</param>
+    /// <returns>True if 5.5.1's LDS_SPOUSE_SEALING_DATE_STATUS doesn't have it.</returns>
+    internal static bool IsGedcom7Status(SpouseSealingDateStatus status)
+    {
+        return status is SpouseSealingDateStatus.BIC or SpouseSealingDateStatus.CHILD or SpouseSealingDateStatus.INFANT
+            or SpouseSealingDateStatus.STILLBORN;
     }
 }
