@@ -13,8 +13,8 @@ namespace GeneGenie.Gedcom.Parser;
 /// </summary>
 internal static class Gedcom7Notes
 {
-    // What 7.0 allows under a NOTE (grammar.gedstruct, NOTE_STRUCTURE), with CONT for its line breaks.
-    private static readonly HashSet<string> InlineSubstructures = new(StringComparer.Ordinal) { "CONT", "MIME", "LANG", "TRAN", "SOUR" };
+    // What 7.0 allows under a NOTE (grammar.gedstruct, NOTE_STRUCTURE).
+    private static readonly HashSet<string> InlineSubstructures = new(StringComparer.Ordinal) { "MIME", "LANG", "TRAN", "SOUR" };
 
     /// <summary>
     /// Replaces each pointer to an inline note with the note itself, and drops the note's record. A note stays a

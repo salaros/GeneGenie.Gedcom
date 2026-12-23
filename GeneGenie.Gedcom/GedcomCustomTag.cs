@@ -44,6 +44,12 @@ public class GedcomCustomTag
     internal bool IsGedcom7Only { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether this is a citation's ROLE from a GEDCOM 7.0 file, which is written to
+    /// GEDCOM 5.5.1 as a role it has or else in brackets.
+    /// </summary>
+    internal bool IsGedcom7Role { get; set; }
+
+    /// <summary>
     /// Gets or sets, for a GEDCOM 7.0 void pointer such as <c>CHIL @VOID@</c>, how many of its record's values with
     /// the same tag, such as the family's children, were read before it, so the record writes it in that place among
     /// them, as 7.0 keeps the order of structures with the same tag. Null for a line written with the record's other
@@ -95,7 +101,9 @@ public class GedcomCustomTag
     /// <param name="level">The level to write this line at.</param>
     internal void Output(TextWriter sw, int level)
     {
-        if (IsGedcom7Only && sw is not Parser.GedcomStreamWriter { IsForGedcom7Writer: true })
+        var isForGedcom7Writer = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+
+        if (IsGedcom7Only && !isForGedcom7Writer)
         {
             return;
         }
@@ -111,11 +119,15 @@ public class GedcomCustomTag
             sw.Write(Value);
             sw.Write("@");
         }
+        else if (IsGedcom7Role && !isForGedcom7Writer)
+        {
+            sw.Write($" {Util.LineText(GedcomSourceCitation.Gedcom551Role(Value, Children), level)}");
+        }
         else if (!string.IsNullOrEmpty(Value))
         {
             // A date kept as read, such as one under a 5.5.1 BAPL, keeps its calendar escape, @#DJULIAN@ for example.
             sw.Write(" ");
-            sw.Write(Tag == "DATE" ? GedcomDate.EscapeAtSigns(Value) : Value.Replace("@", "@@"));
+            sw.Write(Tag == "DATE" ? GedcomDate.EscapeAtSigns(Value) : Util.LineText(Value, level));
         }
 
         foreach (var child in Children)

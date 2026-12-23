@@ -541,6 +541,15 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
     internal bool IsReadingPieceLines { get; set; }
 
     /// <summary>
+    /// Gets a value indicating whether the name has no value, no piece and nothing under it, so it says nothing.
+    /// </summary>
+    internal bool IsEmpty => string.IsNullOrEmpty(nameAsSet)
+        && string.IsNullOrEmpty(prefix + given + nick + surnamePrefix + surname + suffix + type)
+        && phoneticVariations is not { Count: > 0 }
+        && romanizedVariations is not { Count: > 0 }
+        && !HasSubstructures;
+
+    /// <summary>
     /// Gets the NAME value as it is written: the value read or set, until a piece is changed in code, and then the
     /// value built from the pieces. The lines kept under the NAME, such as a 7.0 TRAN, are kept with it.
     /// </summary>
@@ -841,7 +850,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" TYPE ");
-            string line = Type.Replace("@", "@@");
+            string line = Util.LineText(Type, Level + 1);
             sw.Write(line);
             OutputGedcom7LinesUnder(sw, "TYPE", Type, Level + 2);
         }
@@ -878,14 +887,14 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
                 sw.Write(Environment.NewLine);
                 sw.Write(levelPlusOne);
                 sw.Write(" FONE ");
-                string line = variation.Value.Replace("@", "@@");
+                string line = Util.LineText(variation.Value, Level + 1);
                 sw.Write(line);
                 if (!string.IsNullOrEmpty(variation.VariationType))
                 {
                     sw.Write(Environment.NewLine);
                     sw.Write(levelPlusTwo);
                     sw.Write(" TYPE ");
-                    line = variation.VariationType.Replace("@", "@@");
+                    line = Util.LineText(variation.VariationType, Level + 2);
                     sw.Write(line);
                 }
             }
@@ -908,14 +917,14 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
                 sw.Write(Environment.NewLine);
                 sw.Write(levelPlusOne);
                 sw.Write(" ROMN ");
-                string line = variation.Value.Replace("@", "@@");
+                string line = Util.LineText(variation.Value, Level + 1);
                 sw.Write(line);
                 if (!string.IsNullOrEmpty(variation.VariationType))
                 {
                     sw.Write(Environment.NewLine);
                     sw.Write(levelPlusTwo);
                     sw.Write(" TYPE ");
-                    line = variation.VariationType.Replace("@", "@@");
+                    line = Util.LineText(variation.VariationType, Level + 2);
                     sw.Write(line);
                 }
             }
@@ -935,13 +944,13 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
         var repeated = KeptLinesUnder(repeatedName, tagValue);
         var isForGedcom7Writer = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
         var value = repeated?.Count > 0 && !isForGedcom7Writer
-            ? string.Join(", ", [tagValue, .. repeated.Select(piece => piece.Value)])
+            ? string.Join(", ", [tagValue, .. repeated.Select(piece => piece.Text)])
             : tagValue;
 
         sw.Write(Environment.NewLine);
         sw.Write(level.ToString());
         sw.Write(" " + tagName + " ");
-        var line = value.Replace("@", "@@");
+        var line = Util.LineText(value, level);
         sw.Write(line);
 
         OutputGedcom7LinesUnder(sw, tagName, tagValue, level + 1);
@@ -1081,6 +1090,7 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
         }
 
         var nameText = string.IsNullOrEmpty(surnamePrefix) ? surname : surnamePrefix + " " + surname;
+
         if (!NameParts(surnamePiece).SequenceEqual(NameParts(nameText), StringComparer.Ordinal))
         {
             return false;

@@ -224,7 +224,7 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
             // TODO: we don't support BLOB so we can end up without a filename
             if (!string.IsNullOrEmpty(file.Filename))
             {
-                sw.Write(file.Filename);
+                sw.Write(Util.LineText(file.Filename, Level + 1));
             }
 
             sw.Write(Environment.NewLine);
@@ -237,7 +237,7 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
             }
             else if (!string.IsNullOrEmpty(file.Format))
             {
-                sw.Write(file.Format);
+                sw.Write(Util.LineText(file.Format, Level + 2));
             }
             else
             {
@@ -251,7 +251,7 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
                 sw.Write(Environment.NewLine);
                 sw.Write(Level + 3);
                 sw.Write(sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } ? " MEDI " : " TYPE ");
-                sw.Write(file.SourceMediaType);
+                sw.Write(Util.LineText(file.SourceMediaType, Level + 3));
 
                 OutputGedcom7LinesUnder(sw, $"MEDI {file.Filename}", file.SourceMediaType, Level + 4);
             }

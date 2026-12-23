@@ -372,8 +372,7 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" EVEN ");
-            string line = EventType.Replace("@", "@@");
-            sw.Write(line);
+            sw.Write(Util.LineText(EventType, Level + 1));
             OutputGedcom7LinesUnder(sw, "EVEN", EventType, Level + 2);
 
             if (!string.IsNullOrEmpty(Role))
@@ -386,8 +385,7 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
                 sw.Write(Environment.NewLine);
                 sw.Write(levelPlusTwo);
                 sw.Write(" ROLE ");
-                line = (IsGedcom7DataForGedcom551(sw) ? Gedcom551Role() : Role).Replace("@", "@@");
-                sw.Write(line);
+                sw.Write(Util.LineText(IsGedcom7DataForGedcom551(sw) ? Gedcom551Role(Role, KeptLinesUnder("ROLE", Role)) : Role, Level + 2));
                 OutputGedcom7LinesUnder(sw, "ROLE", Role, Level + 3);
             }
         }
@@ -580,23 +578,28 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
         }.GetHashCode();
     }
 
-    // GEDCOM 5.5.1's ROLE_IN_EVENT for a GEDCOM 7.0 file's role: one 5.5.1 has as a code as it is, and any other 7.0
-    // role as a descriptor in brackets, which is OTHER's PHRASE or else the role in words. Another value, such as an
-    // extension tag, is written as it is.
-    private string Gedcom551Role()
+    /// <summary>
+    /// Gets GEDCOM 5.5.1's ROLE_IN_EVENT for a GEDCOM 7.0 file's role: one 5.5.1 has as a code as it is, and any other
+    /// 7.0 role as a descriptor in brackets, which is OTHER's PHRASE or else the role in words. Another value, such as an
+    /// extension tag, is written as it is.
+    /// </summary>
+    /// <param name="gedcom7Role">The 7.0 role, such as GODP.</param>
+    /// <param name="linesUnderRole">The lines under the role, or null if there are none.</param>
+    /// <returns>The 5.5.1 role, such as (Godparent).</returns>
+    internal static string Gedcom551Role(string gedcom7Role, List<GedcomCustomTag> linesUnderRole)
     {
-        var role = Role.Trim();
+        var role = gedcom7Role.Trim();
 
         if (Gedcom551Roles.Contains(role))
         {
-            return Role;
+            return gedcom7Role;
         }
 
         var phrase = string.Equals(role, OtherRole, StringComparison.OrdinalIgnoreCase)
-            ? KeptLinesUnder("ROLE", Role)?.FirstOrDefault(line => line.Tag == "PHRASE")?.Text?.ReplaceLineEndings(" ")
+            ? linesUnderRole?.FirstOrDefault(line => line.Tag == "PHRASE")?.Text
             : null;
-        var descriptor = phrase ?? Parser.Gedcom7Enumerations.RoleInWords(role);
+        var descriptor = Util.OnOneLine(phrase) ?? Parser.Gedcom7Enumerations.RoleInWords(role);
 
-        return descriptor == null ? Role : $"({descriptor})";
+        return descriptor == null ? gedcom7Role : $"({descriptor})";
     }
 }

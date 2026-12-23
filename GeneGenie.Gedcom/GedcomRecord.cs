@@ -257,7 +257,9 @@ public abstract class GedcomRecord
     }
 
     /// <summary>
-    /// Gets or sets the change date.
+    /// Gets or sets when this record was last changed, or when a note written in place or a citation under it was, if
+    /// that is later. A later change to a shared note or multimedia object it points to doesn't count, as that is a
+    /// record with a change date of its own.
     /// </summary>
     /// <value>
     /// The change date.
@@ -268,7 +270,6 @@ public abstract class GedcomRecord
         get
         {
             GedcomChangeDate realChangeDate = changeDate;
-            GedcomRecord record;
             GedcomChangeDate childChangeDate;
             if (Database == null)
             {
@@ -276,42 +277,21 @@ public abstract class GedcomRecord
                 throw new Exception("MISSING DATABASE: " + this.RecordType.ToString());
             }
 
+            // A note written in place is part of this record, so a change to it is a change to this record. A shared note
+            // and a multimedia object are records with a CHAN of their own (GEDCOM 5.5.1 and 7.0), so theirs aren't. A
+            // shared note may also point back here through its citations, which would never end.
             if (notes != null)
             {
                 foreach (string noteID in Notes)
                 {
-                    record = Database[noteID];
-                    if (record != null)
+                    if (Database[noteID] is GedcomNoteRecord { IsInline: true } note)
                     {
-                        childChangeDate = record.ChangeDate;
-                        if (childChangeDate != null && realChangeDate != null && childChangeDate > realChangeDate)
-                        {
-                            realChangeDate = childChangeDate;
-                        }
-                    }
-                    else
-                    {
-                        System.Diagnostics.Debug.WriteLine("Missing Note: " + noteID);
-                    }
-                }
-            }
+                        childChangeDate = note.ChangeDate;
 
-            if (multimedia != null)
-            {
-                foreach (string mediaID in Multimedia)
-                {
-                    record = Database[mediaID];
-                    if (record != null)
-                    {
-                        childChangeDate = record.ChangeDate;
                         if (childChangeDate != null && realChangeDate != null && childChangeDate > realChangeDate)
                         {
                             realChangeDate = childChangeDate;
                         }
-                    }
-                    else
-                    {
-                        System.Diagnostics.Debug.WriteLine("Missing Media: " + mediaID);
                     }
                 }
             }
@@ -853,7 +833,7 @@ public abstract class GedcomRecord
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" REFN ");
-            string line = UserReferenceNumber.Replace("@", "@@");
+            string line = Util.LineText(UserReferenceNumber, Level + 1);
             sw.Write(line);
 
             if (!string.IsNullOrEmpty(UserReferenceType))
@@ -861,7 +841,7 @@ public abstract class GedcomRecord
                 sw.Write(Environment.NewLine);
                 sw.Write((Level + 2).ToString());
                 sw.Write(" TYPE ");
-                line = UserReferenceType.Replace("@", "@@");
+                line = Util.LineText(UserReferenceType, Level + 2);
                 sw.Write(line);
             }
         }
@@ -876,7 +856,7 @@ public abstract class GedcomRecord
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" RIN ");
-            string line = AutomatedRecordId.Replace("@", "@@");
+            var line = Util.LineText(AutomatedRecordId, Level + 1);
             sw.Write(line);
         }
 
@@ -888,7 +868,7 @@ public abstract class GedcomRecord
             sw.Write(Environment.NewLine);
             sw.Write(Level + 1);
             sw.Write(uniqueIdTag);
-            sw.Write(uniqueId.Replace("@", "@@"));
+            sw.Write(Util.LineText(uniqueId, Level + 1));
         }
 
         OutputCustomTags(sw, Level + 1);
@@ -1016,10 +996,15 @@ public abstract class GedcomRecord
     /// <param name="sw">The writer that would write them.</param>
     /// <param name="name">Names the value, as the reader named it.</param>
     /// <param name="value">The value as it is now.</param>
-    /// <returns>True if lines are kept for the value as it is now and the writer is the GEDCOM 7.0 writer.</returns>
+    /// <returns>
+    /// True if lines are kept for the value as it is now, and the writer is the GEDCOM 7.0 writer or GEDCOM 5.5.1 has at
+    /// least one of them.
+    /// </returns>
     internal bool HasGedcom7LinesUnder(TextWriter sw, string name, object value)
     {
-        return sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } && KeptLinesUnder(name, value)?.Count > 0;
+        var isForGedcom7Writer = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+
+        return KeptLinesUnder(name, value)?.Exists(line => isForGedcom7Writer || !line.IsGedcom7Only) == true;
     }
 
     /// <summary>
@@ -1055,6 +1040,13 @@ public abstract class GedcomRecord
             customTag.Output(sw, level);
         }
     }
+
+    /// <summary>
+    /// Gets a value indicating whether anything that any record may have is under this one: a note, a citation, a
+    /// multimedia object, a custom tag or a line kept as read.
+    /// </summary>
+    protected bool HasSubstructures => notes is { Count: > 0 } || sources is { Count: > 0 } || multimedia is { Count: > 0 }
+        || customTags is { Count: > 0 } || gedcom7LinesUnderValues?.Values.Any(kept => kept.Lines.Count > 0) == true;
 
     /// <summary>
     /// Gets the lines kept under a value without starting a list for it, as <see cref="Gedcom7LinesUnder"/> does.

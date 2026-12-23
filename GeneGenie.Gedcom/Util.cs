@@ -13,8 +13,21 @@ namespace GeneGenie.Gedcom;
 
 public static class Util
 {
-    // Every line break a text can hold, whatever system it was made on: CR LF first, so it counts as one break.
-    private static readonly string[] NewLineArray = ["\r\n", "\n", "\r"];
+    /// <summary>
+    /// What ends a line of GEDCOM: CR, LF or both (GEDCOM 7.0's EOL), with both first, so they count as one break. Another
+    /// line break Unicode has, such as U+2028, is text.
+    /// </summary>
+    internal static readonly string[] NewLineArray = ["\r\n", "\n", "\r"];
+
+    /// <summary>
+    /// Writes text over several lines on one, with spaces for the line breaks.
+    /// </summary>
+    /// <param name="text">The text, or null.</param>
+    /// <returns>The text on one line, or null.</returns>
+    internal static string OnOneLine(string text)
+    {
+        return text == null ? null : string.Join(' ', text.Split(NewLineArray, StringSplitOptions.None));
+    }
 
     /// <summary>
     /// Generates a soundex string for the passed value.
@@ -116,6 +129,17 @@ public static class Util
         }
 
         return count;
+    }
+
+    /// <summary>
+    /// Gets text as it is written after a tag, with its at signs doubled and each further line on a CONT line.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="level">The level of the line the text is on. The CONT lines are one level below it.</param>
+    /// <returns>The text to write.</returns>
+    internal static string LineText(string text, int level)
+    {
+        return string.Join($"{Environment.NewLine}{level + 1} CONT ", text.Replace("@", "@@").Split(NewLineArray, StringSplitOptions.None));
     }
 
     /// <summary>

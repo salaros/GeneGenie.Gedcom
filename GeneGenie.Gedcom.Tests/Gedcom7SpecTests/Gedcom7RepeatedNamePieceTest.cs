@@ -27,6 +27,20 @@ public sealed class Gedcom7RepeatedNamePieceTest : IDisposable
     }
 
     /// <summary>
+    /// 7.0 repeats a name piece for each of its parts, so a comma in one is part of its text and not 5.5.1's separator.
+    /// A suffix such as Jr., M.D. stays one piece.
+    /// </summary>
+    [Fact]
+    public void Comma_in_a_name_piece_is_kept()
+    {
+        string[] expected = ["1 NAME Jan /Roe/ Jr., M.D.", "2 GIVN Jan", "2 SURN Roe", "2 NSFX Jr., M.D."];
+
+        var written = Gedcom7Output.FromGedcom7(files, [], ["0 @I1@ INDI", .. expected]);
+
+        Assert.Equal(expected, Gedcom7Output.Structure(written, expected[0]));
+    }
+
+    /// <summary>
     /// A 7.0 file read and written again keeps every piece under the NAME.
     /// </summary>
     /// <param name="pieceLine">A piece line of the file.</param>

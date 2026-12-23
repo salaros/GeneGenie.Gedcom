@@ -255,4 +255,21 @@ public sealed class GedcomCustomTagTest : IDisposable
         GedcomRecordWriter.OutputGedcom(database, output);
         return output;
     }
+
+    /// <summary>
+    /// A top-level record with a custom tag is read after a structure that is kept as read, such as an AGE that isn't
+    /// an age or a citation's second TEXT.
+    /// </summary>
+    /// <param name="personLines">The lines under the person read first, separated by a bar.</param>
+    [Theory]
+    [InlineData("1 DEAT|2 AGE 25")]
+    [InlineData("1 SOUR Book|2 TEXT a|2 TEXT b")]
+    public void Custom_record_after_a_kept_structure_is_read(string personLines)
+    {
+        var path = files.Write(TempGedcomFiles.Gedcom("UTF-8", ["0 @I1@ INDI", .. personLines.Split('|'), "0 @T1@ _MTTAG", "1 NAME My tag"]));
+
+        var reader = GedcomRecordReader.CreateReader(path);
+
+        Assert.Equal("My tag", reader.Database.UserDefinedRecords.Single().Children.Single().Value);
+    }
 }

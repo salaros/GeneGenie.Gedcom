@@ -178,4 +178,23 @@ public sealed class Gedcom7EnumerationTest : IDisposable
 
         Assert.Contains("2 EVEN DEAT, BURI", lines);
     }
+
+    /// <summary>
+    /// A 7.0 file's value that its set doesn't have joins the PHRASE the structure has, as 7.0 allows one.
+    /// </summary>
+    /// <param name="recordLines">The record read, lines separated by a bar.</param>
+    /// <param name="expected">The structure written, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("0 @O1@ OBJE|1 FILE a.jpg|2 FORM image/jpeg|3 MEDI foo|4 PHRASE bar", "3 MEDI OTHER|4 PHRASE foo (bar)")]
+    [InlineData("0 @I1@ INDI|1 NAME A|2 TYPE foo|3 PHRASE bar", "2 TYPE OTHER|3 PHRASE foo (bar)")]
+    [InlineData("0 @I1@ INDI|1 ASSO @I1@|2 ROLE foo|3 PHRASE bar", "2 ROLE OTHER|3 PHRASE foo (bar)")]
+    [InlineData("0 @I1@ INDI|1 SOUR @S1@|2 EVEN foo|3 PHRASE bar", "2 EVEN EVEN|3 PHRASE foo (bar)")]
+    public void Unknown_value_joins_the_phrase_under_it(string recordLines, string expected)
+    {
+        var expectedLines = expected.Split('|');
+
+        var written = Gedcom7Output.FromGedcom7(files, [], [.. recordLines.Split('|'), "0 @S1@ SOUR", "1 TITL Book"]);
+
+        Assert.Equal(expectedLines, Gedcom7Output.Structure(written, expectedLines[0]));
+    }
 }

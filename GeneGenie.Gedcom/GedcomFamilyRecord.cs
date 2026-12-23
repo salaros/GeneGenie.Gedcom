@@ -197,6 +197,18 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
     }
 
     /// <summary>
+    /// The name the NCHI lines are kept under that were read before <see cref="NumberOfChildren"/> and that it, being 0
+    /// when it is unset, can't hold.
+    /// </summary>
+    internal const string UnreadNumberOfChildren = "NCHI as read";
+
+    /// <summary>
+    /// Gets the NCHI lines read after the one <see cref="NumberOfChildren"/> holds, with the lines under them. GEDCOM 7.0
+    /// allows a family any number.
+    /// </summary>
+    internal List<GedcomCustomTag> FurtherNumbersOfChildren { get; } = [];
+
+    /// <summary>
     /// Gets or sets the number of children.
     /// </summary>
     /// <value>
@@ -385,22 +397,10 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
         get
         {
             GedcomChangeDate realChangeDate = base.ChangeDate;
-            GedcomRecord record;
             GedcomChangeDate childChangeDate;
             foreach (GedcomFamilyEvent famEvent in Events)
             {
                 childChangeDate = famEvent.ChangeDate;
-                if (childChangeDate != null && realChangeDate != null && childChangeDate > realChangeDate)
-                {
-                    realChangeDate = childChangeDate;
-                }
-            }
-
-            foreach (string submitterID in SubmitterRecords)
-            {
-                record = Database[submitterID];
-                if (record == null) continue;
-                childChangeDate = record.ChangeDate;
                 if (childChangeDate != null && realChangeDate != null && childChangeDate > realChangeDate)
                 {
                     realChangeDate = childChangeDate;
@@ -571,6 +571,12 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
         if (child.ChildInFamily(XRefID, out link))
         {
             child.ChildIn.Remove(link);
+        }
+
+        // A birth, christening or adoption that names this family says the person is its child too.
+        foreach (var childEvent in child.Events.Where(childEvent => childEvent.Famc == XRefID))
+        {
+            childEvent.Famc = null;
         }
     }
 
@@ -1238,6 +1244,9 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
 
         OutputVoidPointersAfter(sw, "CHIL", children.Count, Level + 1);
 
+        // An NCHI the number can't hold, such as NCHI 0 or NCHI three, read before the number, while that is as read.
+        OutputGedcom7LinesUnder(sw, UnreadNumberOfChildren, numberOfChildren, Level + 1);
+
         if (numberOfChildren != 0)
         {
             sw.Write(Environment.NewLine);
@@ -1245,6 +1254,11 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             sw.Write(" NCHI ");
             sw.Write(numberOfChildren.ToString());
             OutputGedcom7LinesUnder(sw, "NCHI", numberOfChildren, Level + 2);
+        }
+
+        foreach (var furtherNumber in FurtherNumbersOfChildren)
+        {
+            furtherNumber.Output(sw, Level + 1);
         }
 
         if (associations != null && isForGedcom7Writer)

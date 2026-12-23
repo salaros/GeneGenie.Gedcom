@@ -105,6 +105,24 @@ public class GedcomRecordReader
 
     private StreamReader stream;
 
+    // Reads the CONT and CONC lines that are read as part of the line above them.
+    private GedcomParser continuationParser;
+
+    // The next line of the file when it has been read ahead, which is read before the rest of the stream.
+    private string nextLine;
+
+    // The lines read since the last were counted: a line, the empty lines before it and the lines that continue it.
+    private int uncountedLineCount;
+
+    // The empty lines, which the parser skips, before the next line.
+    private int emptyLineCount;
+
+    // The characters that end a line in the file.
+    private int newlineLength;
+
+    // The characters read from the file, for the percentage done.
+    private long charactersRead;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="GedcomRecordReader"/> class.
     /// Create a GedcomRecordReader for reading a GEDCOM file into a GedcomDatabase.
@@ -240,7 +258,6 @@ public class GedcomRecordReader
 
         FileInfo info = new FileInfo(gedcomFile);
         long fileSize = info.Length;
-        long read = 0;
 
         missingReferences = [];
         sourceCitations = new List<GedcomSourceCitation>();
@@ -310,7 +327,7 @@ public class GedcomRecordReader
                 }
             }
 
-            var newlineDelimiter = DetectNewline(gedcomFile, enc);
+            newlineLength = DetectNewline(gedcomFile, enc).Length;
 
             ScanXrefsInFile(gedcomFile, enc);
             headerSaysGedcom7 = HeaderSaysGedcom7(gedcomFile, enc);
@@ -318,25 +335,27 @@ public class GedcomRecordReader
 
             stream = new StreamReader(gedcomFile, enc);
 
-            while (!stream.EndOfStream)
+            charactersRead = 0;
+
+            while (PeekLine() != null)
             {
-                lineNumber++;
-                string line = stream.ReadLine();
+                var line = TakeLine();
+                CountLines();
+                Parser.GedcomParse(line);
 
-                if (line != null)
+                // The lines read with this one are counted after it, so a warning about it has its own number.
+                CountLines();
+
+                // to allow for inaccuracy above
+                int percentDone = (int)Math.Min(100, (charactersRead * 100.0F) / fileSize);
+
+                if (percentDone != percent)
                 {
-                    read += line.Length + newlineDelimiter.Length;
-                    Parser.GedcomParse(line);
+                    percent = percentDone;
 
-                    // to allow for inaccuracy above
-                    int percentDone = (int)Math.Min(100, (read * 100.0F) / fileSize);
-                    if (percentDone != percent)
+                    if (PercentageDone != null)
                     {
-                        percent = percentDone;
-                        if (PercentageDone != null)
-                        {
-                            PercentageDone(this, EventArgs.Empty);
-                        }
+                        PercentageDone(this, EventArgs.Empty);
                     }
                 }
             }
@@ -388,6 +407,11 @@ public class GedcomRecordReader
                         foreach (var citation in header.ContentDescription.Sources)
                         {
                             citation.Level = header.ContentDescription.Level + 1;
+
+                            if (citation.Date != null)
+                            {
+                                citation.Date.Level = citation.Level + DataDateDepth;
+                            }
                         }
                     }
                 }
@@ -468,6 +492,10 @@ public class GedcomRecordReader
                             child.ChildIn.Add(famLink);
                         }
 
+                        // A pedigree given on the child's own FAMC line, which a 7.0 extension value is too.
+                        var isPedigreeGiven = famLink.Pedigree != PedigreeLinkageType.Unknown
+                            || famLink.KeptLinesUnder(GedcomRecord.ExtensionValueName("PEDI"), famLink.Pedigree)?.Count > 0;
+
                         // set pedigree here to allow for ADOP/FOST in the FAM tag
                         // FAM record overrides link status if they differ
                         famLink.Pedigree = family.GetLinkageType(childID);
@@ -482,7 +510,7 @@ public class GedcomRecordReader
                             {
                                 switch (indiEv.EventType)
                                 {
-                                    case GedcomEventType.Birth:
+                                    case GedcomEventType.Birth when !isPedigreeGiven:
                                         // BIRT records do not state father/mother birth,
                                         // all we can say is both are natural
                                         famLink.Pedigree = PedigreeLinkageType.Birth;
@@ -500,7 +528,11 @@ public class GedcomRecordReader
                                             default:
                                                 // default is both as well, has to be adopted by someone if
                                                 // there is an event on the family.
-                                                famLink.Pedigree = PedigreeLinkageType.Adopted;
+                                                if (!isPedigreeGiven)
+                                                {
+                                                    famLink.Pedigree = PedigreeLinkageType.Adopted;
+                                                }
+
                                                 break;
                                         }
 
@@ -619,6 +651,158 @@ public class GedcomRecordReader
         return Environment.NewLine;
     }
 
+    // The next line of the file that isn't empty, without moving past it, or null at the end.
+    private string PeekLine()
+    {
+        while (nextLine == null && stream.ReadLine() is string line)
+        {
+            if (line.Length == 0)
+            {
+                emptyLineCount++;
+            }
+            else
+            {
+                nextLine = line;
+            }
+        }
+
+        return nextLine;
+    }
+
+    private string TakeLine()
+    {
+        var line = PeekLine();
+        uncountedLineCount += emptyLineCount + 1;
+        charactersRead += line.Length;
+        emptyLineCount = 0;
+        nextLine = null;
+        return line;
+    }
+
+    private void CountLines()
+    {
+        lineNumber += uncountedLineCount;
+        charactersRead += uncountedLineCount * newlineLength;
+        uncountedLineCount = 0;
+    }
+
+    // Whether the next line is below the current one.
+    private bool HasLinesUnderIt()
+    {
+        var line = PeekLine()?.TrimStart() ?? string.Empty;
+        var levelText = line[..line.TakeWhile(char.IsAsciiDigit).Count()];
+
+        return int.TryParse(levelText, NumberStyles.None, CultureInfo.InvariantCulture, out var nextLevel) && nextLevel > level;
+    }
+
+    // Whether a line's text may run over CONT and CONC lines that no record's own reader reads. A record that keeps its
+    // lines as read keeps those too. A person's NAME has a grammar of its own, which has no line breaks, and a multimedia
+    // file's format and medium are words from a list.
+    private static bool IsTextOverManyLines(GedcomRecord current, string textTag, string parentTag)
+    {
+        if (current is null or GedcomLocationRecord or GedcomUserDefinedRecord or GedcomCustomRecord)
+        {
+            return false;
+        }
+
+        return textTag switch
+        {
+            "NAME" => current is not GedcomIndividualRecord,
+            "UID" => current is GedcomIndividualRecord,
+            "FORM" => current is GedcomPlace,
+            "FILE" => current is GedcomMultimediaRecord,
+            "EVEN" or "ROLE" => current is GedcomSourceCitation,
+            "TYPE" => current is not GedcomMultimediaRecord || parentTag == "REFN",
+            "COPR" => current is GedcomHeader,
+            "DATA" or "VERS" => current is GedcomHeader && parentTag == "SOUR",
+            "ABBR" or "ADR1" or "ADR2" or "ADR3" or "AFN" or "AGNC" or "CALN" or "CAUS" or "CITY" or "CORP" or "CTRY" or "EMAIL" or "FAX"
+                or "FONE" or "GIVN" or "NICK" or "NPFX" or "NSFX" or "PAGE" or "PHON" or "PLAC" or "POST" or "REFN" or "RELA"
+                or "RELI" or "RFN" or "RIN" or "ROMN" or "SPFX" or "STAE" or "SURN" or "TITL" or "WWW" => true,
+            _ => false,
+        };
+    }
+
+    // Reports a CONT or CONC that isn't right after the text it is under, or that is under a NAME, unless the record's own
+    // reader adds it to the text, as it does for a source's title and an event's or attribute's own text.
+    private bool WarnContinuationOutOfPlace(GedcomRecord current)
+    {
+        var isReadByRecord = current is GedcomSourceRecord { TitleText: not null }
+            || (current is GedcomEvent && level == current.ParsingLevel + 1);
+
+        if (tag is not ("CONT" or "CONC") || customTagParents.Count > 0 || isReadByRecord
+            || !IsTextOverManyLines(current, parseState.ParentTag(level), parseState.ParentTag(level - 1)))
+        {
+            return false;
+        }
+
+        Warn(GedcomReaderWarningCode.InvalidValue, $"This {tag} line can't continue the {parseState.ParentTag(level)} above it, so its text, {lineValue}, wasn't read.");
+        return true;
+    }
+
+    // Adds the CONT and CONC lines under the current line to its value, which is then read as one.
+    private void ReadContinuationLines()
+    {
+        var text = new StringBuilder(lineValue);
+        var isAfterContinuation = false;
+
+        while (PeekContinuationLine(isAfterContinuation) is var (continuationTag, continuedText))
+        {
+            TakeLine();
+            isAfterContinuation = true;
+            text.Append(continuationTag == "CONT" ? Environment.NewLine : string.Empty).Append(continuedText);
+            lineValueType = GedcomLineValueType.DataType;
+        }
+
+        lineValue = text.ToString();
+        previousLine.HasValue = !string.IsNullOrWhiteSpace(lineValue);
+    }
+
+    // The next line, if it is a CONT or CONC under the current one. It is parsed apart from the file's other lines,
+    // with the same settings, so the parser's state is untouched if it turns out to be another line.
+    private (string Tag, string Text)? PeekContinuationLine(bool isAfterContinuation)
+    {
+        var line = PeekLine();
+
+        // Text with a line break in it, which some programs write, can follow a CONT as a line with no level.
+        if (line == null || !(isAfterContinuation || line.Contains(" CON", StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        continuationParser ??= new GedcomParser
+        {
+            AllowHyphenOrUnderscoreInTag = Parser.AllowHyphenOrUnderscoreInTag,
+            AllowInformationSeparatorOne = Parser.AllowInformationSeparatorOne,
+            AllowLineTabs = Parser.AllowLineTabs,
+            AllowTabs = Parser.AllowTabs,
+            ApplyConcContOnNewLineHack = Parser.ApplyConcContOnNewLineHack,
+            IgnoreInvalidDelim = Parser.IgnoreInvalidDelim,
+            IgnoreMissingTerms = Parser.IgnoreMissingTerms,
+        };
+
+        if (!isAfterContinuation)
+        {
+            continuationParser.ResetParseState();
+            continuationParser.Charset = Parser.Charset;
+            continuationParser.IsGedcom7 = Parser.IsGedcom7;
+        }
+
+        (string Tag, string Text)? continuation = null;
+        void ReadContinuation(object sender, EventArgs e)
+        {
+            if (continuationParser.Level == level + 1 && continuationParser.Tag is "CONT" or "CONC")
+            {
+                continuation = (continuationParser.Tag, continuationParser.LineValue);
+            }
+        }
+
+        continuationParser.TagFound += ReadContinuation;
+        continuationParser.GedcomParse(line);
+        continuationParser.TagFound -= ReadContinuation;
+
+        return continuation;
+    }
+
     private void Parser_ParseError(object sender, EventArgs e)
     {
         var error = GedcomParser.GedcomErrorString(Parser.ErrorState);
@@ -654,7 +838,18 @@ public class GedcomRecordReader
         var isUnderKeptCustomTag = KeepCustomTagLine(current) || KeepGedcom7Line(current) || KeepGedcom551Ordinance(current)
             || KeepExtensionUnderValue(current)
             || KeepRepeatedNamePiece(current) || KeepFurtherContact(current) || ReadGedcom7UniqueId(current)
-            || KeepFurtherUserReference(current) || KeepFurtherCitationText(current);
+            || KeepFurtherUserReference(current) || KeepFurtherCitationText(current) || KeepUnreadAge(current) || KeepNumberOfChildren(current);
+
+        // After the checks above, so a structure that is kept as read has its CONT lines under it.
+        if (!isUnderKeptCustomTag && customTagParents.Count == 0)
+        {
+            if (lineValueType != GedcomLineValueType.PointerType && IsTextOverManyLines(current, tag, parseState.PreviousTag))
+            {
+                ReadContinuationLines();
+            }
+
+            isUnderKeptCustomTag = WarnContinuationOutOfPlace(current);
+        }
 
         // A PHRASE only belongs to the DATE directly above it, not to a DATE the library doesn't read.
         if (lastDateLine.Date != null && level <= lastDateLine.Level)
@@ -668,7 +863,16 @@ public class GedcomRecordReader
             // hold it, so a 7.0 file's PHRASE is then kept as read, to be written back to 7.0.
             var date = lastDateLine.Date;
             var linesUnderDate = date.KeptLinesUnder("DATE", date.Period);
-            var isHeld = lineValueType == GedcomLineValueType.DataType && date.AddPhrase(lineValue);
+
+            if (customTagParents.Count == 0)
+            {
+                ReadContinuationLines();
+            }
+
+            // A 5.5.1 date phrase is one line, so wording over several is held with spaces, and kept as read for 7.0.
+            var phrase = Util.OnOneLine(lineValue);
+            var isOverManyLines = phrase != lineValue;
+            var isHeld = lineValueType == GedcomLineValueType.DataType && date.AddPhrase(phrase);
 
             // The lines kept under the date, such as a TIME read before the PHRASE, stay with it as the PHRASE
             // changes its text, to INT 27 MAR 2022 (Afternoon) for example.
@@ -684,7 +888,7 @@ public class GedcomRecordReader
 
             if (Parser.IsGedcom7)
             {
-                if (!isHeld && customTagParents.Count == 0)
+                if ((!isHeld || isOverManyLines) && customTagParents.Count == 0)
                 {
                     KeepGedcom7Structure(current, lastDateLine.Date.Gedcom7LinesUnder("DATE", lastDateLine.Date.Period), isGedcom7Only: true);
                 }
@@ -835,6 +1039,7 @@ public class GedcomRecordReader
                         };
                         customTagParents.Push((level, userDefinedRecord.Children));
                         customTagOwner = userDefinedRecord;
+                        isKeepingGedcom7Structure = false;
                         current = userDefinedRecord;
                     }
                     else if (level == 0 && !IsRecordTag(tag))
@@ -1003,6 +1208,13 @@ public class GedcomRecordReader
                         Warn(GedcomReaderWarningCode.EmptyNoteDropped, "This note has no text, so it was dropped, along with the links to it.", RecordLine(note), note.XRefID);
                         removedNotes.Add(note.XRefID);
                         current = null;
+
+                        // Other links to the note are removed at the end of the file, but a NAME with nothing else is
+                        // dropped as soon as it ends.
+                        if (parseState.Records.ElementAtOrDefault(1) is GedcomName noted)
+                        {
+                            noted.Notes.Remove(note.XRefID);
+                        }
                     }
 
                     break;
@@ -1012,6 +1224,17 @@ public class GedcomRecordReader
                     {
                         citation.Text = citation.ParsedText.ToString();
                         citation.ParsedText = null;
+                    }
+
+                    break;
+                case GedcomRecordType.Name:
+                    // A NAME with no value was read for the lines under it, which turned out to be empty.
+                    var name = (GedcomName)current;
+
+                    if (name.IsEmpty && parseState.Records.ElementAt(1) is GedcomIndividualRecord { Names: [.., var last] and var names } && ReferenceEquals(last, name))
+                    {
+                        // By its place, as another name that only cites a source counts as equal to it.
+                        names.RemoveAt(names.Count - 1);
                     }
 
                     break;
@@ -1383,6 +1606,10 @@ public class GedcomRecordReader
         removedNotes = new List<string>();
         noteLinks = [];
         lineNumber = 0;
+        nextLine = null;
+        uncountedLineCount = 0;
+        emptyLineCount = 0;
+        continuationParser = null;
 
         Database.Loading = true;
     }
@@ -1406,8 +1633,8 @@ public class GedcomRecordReader
             switch (tag)
             {
                 case "CONT":
-                    address.AddressLine += Environment.NewLine;
-                    address.AddressLine += lineValue;
+                case "CONC":
+                    address.AddressLine += ContinuedText();
                     done = true;
                     break;
                 case "ADR1":
@@ -2084,14 +2311,8 @@ public class GedcomRecordReader
                 case "NCHI":
                     if (lineValueType == GedcomLineValueType.DataType)
                     {
-                        try
-                        {
-                            familyRecord.NumberOfChildren = Convert.ToInt32(lineValue);
-                        }
-                        catch
-                        {
-                            Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a number, so the number of children was ignored.");
-                        }
+                        // A value that isn't a number is kept by KeepNumberOfChildren.
+                        familyRecord.NumberOfChildren = int.Parse(lineValue, NumberStyles.Integer, CultureInfo.InvariantCulture);
                     }
 
                     break;
@@ -2343,12 +2564,20 @@ public class GedcomRecordReader
                     ReadRestrictionNotice(individualRecord);
                     break;
                 case "NAME":
-                    if (lineValueType == GedcomLineValueType.DataType)
+                    // Some files leave the value out and give the name only in the pieces under it.
+                    var hasValue = lineValueType == GedcomLineValueType.DataType;
+
+                    if (hasValue || HasLinesUnderIt())
                     {
                         GedcomName name = new GedcomName();
                         name.Database = parseState.Database;
                         name.Level = level;
-                        name.Name = lineValue;
+
+                        if (hasValue)
+                        {
+                            name.Name = lineValue;
+                        }
+
                         name.PreferredName = individualRecord.Names.Count == 0;
 
                         individualRecord.Names.Add(name);
@@ -3366,14 +3595,9 @@ public class GedcomRecordReader
         {
             if (level == multimediaRecord.ParsingLevel + 2)
             {
-                // A CONT or CONC under a record-level TITL continues the title. GEDCOM 5.5.1 puts TITL under
-                // FILE, beside FORM. It is not a child of FORM, so it arrives with the previous tag still set
-                // to FORM and used to be dropped.
-                if (parseState.PreviousTag == "TITL" && tag is "CONT" or "CONC")
-                {
-                    multimediaRecord.Title += ContinuedText();
-                }
-                else if (tag == "TITL" && lineValueType == GedcomLineValueType.DataType)
+                // GEDCOM 5.5.1 puts TITL under FILE, beside FORM. It is not a child of FORM, so it arrives with the
+                // previous tag still set to FORM and used to be dropped.
+                if (tag == "TITL" && lineValueType == GedcomLineValueType.DataType)
                 {
                     if (multimediaRecord.Files.Count > 0)
                     {
@@ -3426,11 +3650,7 @@ public class GedcomRecordReader
             }
             else if (level == multimediaRecord.ParsingLevel + 3)
             {
-                if (parseState.PreviousTag == "TITL" && tag is "CONT" or "CONC" && multimediaRecord.Files.Count > 0)
-                {
-                    multimediaRecord.Files[multimediaRecord.Files.Count - 1].Title += ContinuedText();
-                }
-                else if (IsFileMedium() && multimediaRecord.Files.Count > 0)
+                if (IsFileMedium() && multimediaRecord.Files.Count > 0)
                 {
                     multimediaRecord.Files[^1].SourceMediaType = lineValue;
                 }
@@ -3871,11 +4091,6 @@ public class GedcomRecordReader
                 {
                     sourceRecord.UserReferenceType = lineValue;
                 }
-            }
-            else if (parseState.PreviousTag == "ABBR" && tag is "CONT" or "CONC")
-            {
-                // An ABBR longer than the 60 characters 5.5.1 allows on a line.
-                sourceRecord.FiledBy += ContinuedText();
             }
             else if (sourceRecord.OriginatorText != null)
             {
@@ -4466,6 +4681,11 @@ public class GedcomRecordReader
                             {
                                 individualEvent.AdoptedBy = GedcomAdoptionType.HusbandAndWife;
                             }
+                            else
+                            {
+                                Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't an adopting parent the specification allows, so it was kept as text and the adopting parent is unset.");
+                                KeepGedcom7Structure(individualEvent, individualEvent.Gedcom7LinesUnder(GedcomRecord.ExtensionValueName(tag), individualEvent.AdoptedBy), isGedcom7Only: false);
+                            }
                         }
 
                         done = true;
@@ -4714,34 +4934,10 @@ public class GedcomRecordReader
                         break;
                 }
             }
-            else if (level == eventRecord.ParsingLevel + 2 && tag is "CONT" or "CONC" && parseState.PreviousTag is "TYPE" or "AGNC" or "RELI" or "CAUS")
-            {
-                ReadEventTextContinued(eventRecord);
-            }
             else if (parseState.PreviousTag != string.Empty && level == eventRecord.ParsingLevel + 2)
             {
                 AddressParse(eventRecord.Address, tag, lineValue, lineValueType);
             }
-        }
-    }
-
-    // A CONT or CONC line continuing the text of one of the event's own structures.
-    private void ReadEventTextContinued(GedcomEvent eventRecord)
-    {
-        switch (parseState.PreviousTag)
-        {
-            case "TYPE":
-                eventRecord.Classification += ContinuedText();
-                break;
-            case "AGNC":
-                eventRecord.ResponsibleAgency += ContinuedText();
-                break;
-            case "RELI":
-                eventRecord.ReligiousAffiliation += ContinuedText();
-                break;
-            case "CAUS":
-                eventRecord.Cause += ContinuedText();
-                break;
         }
     }
 
@@ -4987,11 +5183,6 @@ public class GedcomRecordReader
                     sourceCitation.Role = lineValue;
                 }
             }
-            else if (parseState.PreviousTag == "PAGE" && tag is "CONT" or "CONC")
-            {
-                // 7.0's PAGE is text, which may run over CONT lines; they are the page's, not the cited text's.
-                sourceCitation.Page += ContinuedText();
-            }
             else if (parseState.PreviousTag == "DATA" && tag == "WWW")
             {
                 // Not in GEDCOM 5.5.1, but written by Ancestry.com (issue #153).
@@ -5038,25 +5229,17 @@ public class GedcomRecordReader
                         sourceCitation.ParsedText.Append(lineValue);
                     }
                 }
-                else if (tag == "CONC")
+                else if (tag is "CONT" or "CONC")
                 {
-                    if (sourceCitation.ParsedText == null)
+                    if (parseState.PreviousTag is "TEXT" or "DATA")
                     {
-                        sourceCitation.ParsedText = new StringBuilder(lineValue.Length);
+                        sourceCitation.ParsedText ??= new StringBuilder();
+                        sourceCitation.ParsedText.Append(ContinuedText());
                     }
-
-                    sourceCitation.ParsedText.Append(lineValue);
-                }
-                else if (tag == "CONT")
-                {
-                    if (sourceCitation.ParsedText == null)
+                    else
                     {
-                        int capacity = lineValue.Length + Environment.NewLine.Length;
-                        sourceCitation.ParsedText = new StringBuilder(capacity);
+                        Warn(GedcomReaderWarningCode.InvalidValue, $"This {tag} line can't continue the {parseState.PreviousTag} above it, so its text, {lineValue}, wasn't read.");
                     }
-
-                    sourceCitation.ParsedText.Append(Environment.NewLine);
-                    sourceCitation.ParsedText.Append(lineValue);
                 }
             }
         }
@@ -5141,6 +5324,7 @@ public class GedcomRecordReader
                         Warn(GedcomReaderWarningCode.InvalidValue, "This place has no name, so it was named Unknown.");
                     }
 
+                    parseState.Records.Push(record.Place);
                     break;
                 case "NOTE":
                     AddNoteRecord(record);
@@ -5153,9 +5337,17 @@ public class GedcomRecordReader
                     {
                         try
                         {
-                            record.Status = EnumHelper.Parse<SpouseSealingDateStatus>(lineValue, true);
+                            var status = EnumHelper.Parse<SpouseSealingDateStatus>(lineValue, true);
+
+                            if (!Parser.IsGedcom7 && GedcomSpouseSealingRecord.IsGedcom7Status(status))
+                            {
+                                Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} is a sealing status only GEDCOM 7.0 has, so it was ignored.");
+                                status = SpouseSealingDateStatus.NotSet;
+                            }
+
+                            record.Status = status;
                         }
-                        catch
+                        catch (ArgumentException)
                         {
                             Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a sealing status the specification allows, so it was ignored.");
 
@@ -5213,7 +5405,7 @@ public class GedcomRecordReader
                         {
                             pedigree = EnumHelper.Parse<PedigreeLinkageType>(lineValue, true);
                         }
-                        catch
+                        catch (ArgumentException)
                         {
                             pedigree = null;
                         }
@@ -5297,11 +5489,6 @@ public class GedcomRecordReader
             {
                 association.Description = lineValue;
             }
-        }
-        else if (level == association.ParsingLevel + 2 && tag is "CONT" or "CONC" && parseState.PreviousTag == "RELA")
-        {
-            // A description longer than the 25 characters 5.5.1 allows, or with a line break.
-            association.Description += ContinuedText();
         }
         else if (Parser.IsGedcom7 && level == association.ParsingLevel + 3 && tag is "CONT" or "CONC" && parseState.PreviousTag == "PHRASE")
         {
@@ -5974,6 +6161,11 @@ public class GedcomRecordReader
             (GedcomSpouseSealingRecord sealing, 1, "STAT") when IsExtensionValue()
                 => (current.Gedcom7LinesUnder(GedcomRecord.ExtensionValueName(tag), sealing.Status), true),
 
+            (GedcomIndividualEvent adoption, 2, "ADOP") when parentTag == "FAMC" && IsExtensionValue()
+                => (current.Gedcom7LinesUnder(GedcomRecord.ExtensionValueName(tag), adoption.AdoptedBy), true),
+            (GedcomIndividualEvent adoption, 3, "PHRASE") when parentTag == "ADOP"
+                => (current.Gedcom7LinesUnder(parentTag, adoption.AdoptedBy), true),
+
             // The product the file was written for, the default form of the file's places, and the header's
             // extension structures, which 5.5.1's header can hold too.
             (GedcomHeader, 1, "DEST" or "PLAC") => (current.CustomTags, false),
@@ -6139,6 +6331,9 @@ public class GedcomRecordReader
             (GedcomChangeDate, 1, "CHAN") => current.Gedcom7LinesUnder("CHAN", null),
             (GedcomPlace, 2, "MAP") => current.Gedcom7LinesUnder("MAP", null),
             (GedcomIndividualEvent individualEvent, 2, "AGE") => individualEvent.Age?.Gedcom7Lines,
+            (GedcomIndividualEvent individualEvent, 2, "FAMC") => current.Gedcom7LinesUnder("FAMC", individualEvent.Famc),
+            (GedcomIndividualEvent individualEvent, 3, "ADOP") when grandparentTag == "FAMC"
+                => current.Gedcom7LinesUnder("ADOP", individualEvent.AdoptedBy),
             (GedcomFamilyEvent familyEvent, 3, "AGE") => grandparentTag switch
             {
                 "HUSB" => familyEvent.HusbandAge?.Gedcom7Lines,
@@ -6367,7 +6562,7 @@ public class GedcomRecordReader
                 record.KeepRestrictionNoticeList(lineValue);
             }
         }
-        catch
+        catch (ArgumentException)
         {
             Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a restriction notice the specification allows, so the record was marked confidential.");
             record.RestrictionNotice = GedcomRestrictionNotice.Confidential;
@@ -6394,21 +6589,95 @@ public class GedcomRecordReader
     }
 
     /// <summary>
-    /// Keeps a source citation's second and later TEXT under its DATA, with the lines under it, because
-    /// <see cref="GedcomSourceCitation.Text"/> holds one. GEDCOM 5.5.1 and 7.0 both allow any number of them
-    /// (TEXT_FROM_SOURCE {0:M}).
+    /// Keeps a source citation's second and later TEXT, with the lines under it, because
+    /// <see cref="GedcomSourceCitation.Text"/> holds one. GEDCOM 5.5.1 and 7.0 both allow any number of them under the
+    /// citation's DATA, and 5.5.1 also directly under a source described in place (TEXT_FROM_SOURCE {0:M}).
     /// </summary>
     /// <param name="current">The record the line belongs to, after the stack has been popped to its level.</param>
     /// <returns>True if the line was kept, so the citation's reader should leave it alone.</returns>
     private bool KeepFurtherCitationText(GedcomRecord current)
     {
         if (tag != "TEXT" || current is not GedcomSourceCitation { ParsedText: not null } citation
-            || customTagParents.Count > 0 || level != citation.ParsingLevel + 2 || parseState.PreviousTag != "DATA")
+            || customTagParents.Count > 0
+            || !(level == citation.ParsingLevel + 1 || (level == citation.ParsingLevel + 2 && parseState.PreviousTag == "DATA")))
         {
             return false;
         }
 
         KeepGedcom7Structure(current, citation.FurtherTexts, isGedcom7Only: false);
+        return true;
+    }
+
+    /// <summary>
+    /// Keeps an NCHI that <see cref="GedcomFamilyRecord.NumberOfChildren"/> can't hold, with the lines under it. The
+    /// property holds the first number above 0. The others are those after it, of which 7.0 allows any number, one of 0,
+    /// which is how the property says there is none, and one that isn't a number.
+    /// </summary>
+    /// <param name="current">The record the line belongs to, after the stack has been popped to its level.</param>
+    /// <returns>True if the line was kept, so the family's reader should leave it alone.</returns>
+    private bool KeepNumberOfChildren(GedcomRecord current)
+    {
+        if (tag != "NCHI" || current is not GedcomFamilyRecord family || lineValueType != GedcomLineValueType.DataType
+            || customTagParents.Count > 0 || level != family.ParsingLevel + 1)
+        {
+            return false;
+        }
+
+        const string Unread = GedcomFamilyRecord.UnreadNumberOfChildren;
+        var isUnset = family.NumberOfChildren == 0;
+        var isNumber = int.TryParse(lineValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) && number >= 0;
+
+        if (isUnset && isNumber && number > 0)
+        {
+            // The ones read before it stay before it, for as long as the number is the one read.
+            var unread = family.KeptLinesUnder(Unread, family.NumberOfChildren);
+
+            if (unread != null)
+            {
+                family.Gedcom7LinesUnder(Unread, number).AddRange(unread);
+            }
+
+            return false;
+        }
+
+        if (!isNumber)
+        {
+            Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a number, so it was kept as text and doesn't set the number of children.");
+        }
+
+        var lines = isUnset ? family.Gedcom7LinesUnder(Unread, family.NumberOfChildren) : family.FurtherNumbersOfChildren;
+        KeepGedcom7Structure(family, lines, isGedcom7Only: false);
+        return true;
+    }
+
+    /// <summary>
+    /// Keeps an AGE that isn't written the way GEDCOM allows, such as <c>25</c> or <c>about 20</c>, with the lines under
+    /// it, because <see cref="GedcomAge"/> can't hold its text. It is written back while the age is still unset.
+    /// </summary>
+    /// <param name="current">The record the line belongs to, after the stack has been popped to its level.</param>
+    /// <returns>True if the line was kept, so the event's reader should leave it alone.</returns>
+    private bool KeepUnreadAge(GedcomRecord current)
+    {
+        if (tag != "AGE" || lineValueType != GedcomLineValueType.DataType || string.IsNullOrWhiteSpace(lineValue) || customTagParents.Count > 0)
+        {
+            return false;
+        }
+
+        var depth = level - current?.ParsingLevel;
+        var name = (current, depth, parseState.PreviousTag) switch
+        {
+            (GedcomIndividualEvent, 1, _) => "AGE",
+            (GedcomFamilyEvent, 2, "HUSB" or "WIFE") => parseState.PreviousTag,
+            _ => null,
+        };
+
+        if (name == null || GedcomAge.Parse(lineValue, Database) != null)
+        {
+            return false;
+        }
+
+        Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't an age the specification allows, so it was kept as text and the age is unset.");
+        KeepGedcom7Structure(current, current.Gedcom7LinesUnder(name, null), isGedcom7Only: false);
         return true;
     }
 
@@ -6427,6 +6696,7 @@ public class GedcomRecordReader
 
         if (isRecordUid)
         {
+            ReadContinuationLines();
             current.UniqueIds.Add(lineValue);
         }
 
@@ -6451,7 +6721,23 @@ public class GedcomRecordReader
     // 7.0 only.
     private void KeepGedcom7LineUnderStructure(GedcomCustomTag line)
     {
+        // Under an extension structure, tags mean what the extension defines, so none is known to be 7.0's own.
+        if (Enumerable.Range(keptGedcom7Structure.Level + 1, level - keptGedcom7Structure.Level).Any(below => parseState.ParentTag(below).StartsWith('_')))
+        {
+            return;
+        }
+
         var parentTag = parseState.PreviousTag;
+
+        // 5.5.1's ordinance has only the name of its place, and a pointer to a multimedia record has nothing under it. The
+        // header's PLAC, which 5.5.1 has too, is kept as a structure of its own. A family's NCHI has nothing under it
+        // either. CONT and CONC are part of the line above them.
+        var isDirectlyUnderKept = level == keptGedcom7Structure.Level + 1;
+        var isUnderPlaceOrMultimedia = parentTag is "PLAC" or "OBJE" && !isDirectlyUnderKept;
+        var isUnderNumberOfChildren = parentTag == "NCHI" && isDirectlyUnderKept;
+        line.IsGedcom7Only |= Parser.IsGedcom7 && !Parser.Tag.StartsWith('_') && tag is not ("CONT" or "CONC")
+            && (isUnderPlaceOrMultimedia || isUnderNumberOfChildren || tag == "EXID");
+        line.IsGedcom7Role = Parser.IsGedcom7 && tag == "ROLE";
 
         line.IsGedcom7Only |= tag == "PHRASE"
             || (tag == "TIME" && parentTag == "DATE")

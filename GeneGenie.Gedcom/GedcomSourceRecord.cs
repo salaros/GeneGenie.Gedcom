@@ -574,7 +574,7 @@ public class GedcomSourceRecord : GedcomRecord, IComparable, IComparable<GedcomS
                 tw.Write(Environment.NewLine);
                 tw.Write(levelPlusTwo);
                 tw.Write(" AGNC ");
-                string line = Agency.Replace("@", "@@");
+                string line = Util.LineText(Agency, Level + 2);
                 tw.Write(line);
                 OutputGedcom7LinesUnder(tw, "AGNC", Agency, Level + 3);
             }

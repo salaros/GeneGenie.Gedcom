@@ -359,19 +359,19 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
         if (!string.IsNullOrEmpty(ApplicationName))
         {
             sw.Write(Environment.NewLine);
-            sw.Write("2 NAME {0}", ApplicationName);
+            sw.Write($"2 NAME {Util.LineText(ApplicationName, 2)}");
         }
 
         if (!string.IsNullOrEmpty(ApplicationVersion))
         {
             sw.Write(Environment.NewLine);
-            sw.Write("2 VERS {0}", ApplicationVersion);
+            sw.Write($"2 VERS {Util.LineText(ApplicationVersion, 2)}");
         }
 
         if (!string.IsNullOrEmpty(Corporation))
         {
             sw.Write(Environment.NewLine);
-            sw.Write("2 CORP {0}", Corporation);
+            sw.Write($"2 CORP {Util.LineText(Corporation, 2)}");
         }
 
         if (CorporationAddress != null)
@@ -388,14 +388,13 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
             if (!string.IsNullOrEmpty(SourceName))
             {
                 sw.Write(" ");
-                sw.Write(SourceName);
+                sw.Write(Util.LineText(SourceName, 2));
             }
 
             if (!string.IsNullOrEmpty(SourceCopyright))
             {
                 sw.Write(Environment.NewLine);
-                sw.Write("3 COPR ");
-                sw.Write(SourceCopyright);
+                sw.Write($"3 COPR {Util.LineText(SourceCopyright, 3)}");
             }
 
             if (SourceDate != null)
@@ -447,6 +446,7 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
         }
 
         var submitter = string.IsNullOrEmpty(submitterXRefID) ? Gedcom551PlaceholderSubmitterXRefID(sw) : submitterXRefID;
+
         if (!string.IsNullOrEmpty(submitter))
         {
             sw.Write(Environment.NewLine);
@@ -473,6 +473,7 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
         }
 
         var xref = PlaceholderSubmitterXRefID;
+
         for (var number = 1; Database[xref] != null; number++)
         {
             xref = $"{PlaceholderSubmitterXRefID}{number}";

@@ -190,7 +190,8 @@ public class GedcomFamilyEvent : GedcomEvent, IEquatable<GedcomFamilyEvent>
         }
         else if (HasGedcom7LinesUnder(sw, "HUSB", null))
         {
-            // GEDCOM 7.0 allows an empty AGE with only a PHRASE under it, which the reader keeps whole.
+            // GEDCOM 7.0 allows an empty AGE with only a PHRASE under it, which the reader keeps whole, as it does an AGE
+            // it can't read, such as 25.
             levelPlusOne ??= (Level + 1).ToString();
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);

@@ -87,8 +87,15 @@ internal sealed class Gedcom7LineWriter(Stream stream) : IDisposable
             payload = "@" + payload;
         }
 
-        payload = payload.Length > 0 ? $" {payload}" : string.Empty;
+        // A line feed in the payload is written as a CONT, which comes before any substructure.
+        var lines = payload.Split('\n');
+        payload = lines[0].Length > 0 ? $" {lines[0]}" : string.Empty;
         writer.WriteLine($"{level} {xref}{node.Tag}{payload}");
+
+        foreach (var line in lines[1..])
+        {
+            Structure(level + 1, new Gedcom7Node("CONT", line), node.Tag);
+        }
 
         foreach (var child in node.Children)
         {

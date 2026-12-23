@@ -10,5 +10,6 @@ global using GeneGenie.Gedcom.Enums;
 global using GeneGenie.Gedcom.Helpers;
 global using GeneGenie.Gedcom.Parser;
 global using GeneGenie.Gedcom.Tests.DataHelperExtensions;
+global using GeneGenie.Gedcom.Tests.Gedcom7SpecTests;
 global using GeneGenie.Gedcom.Tests.Gedcom7Writer;
 global using Xunit;
