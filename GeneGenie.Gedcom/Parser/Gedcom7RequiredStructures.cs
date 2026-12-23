@@ -176,11 +176,7 @@ internal static class Gedcom7RequiredStructures
             {
                 if (!Gedcom7Migration.HasExactDate(status, isReadFromGedcom7))
                 {
-                    var time = ownDate.Children.Find(child => child.Tag == "TIME");
-                    var dateAndTime = time == null ? ownDate.Payload : $"{ownDate.Payload} {time.Payload}";
-                    var note = status.ToNote($"Status: {status.Payload}, {dateAndTime}");
-                    note.Children.AddRange(ownDate.Children.Where(child => child.Tag.StartsWith('_')));
-                    ordinance.Children[i] = note;
+                    ordinance.Children[i] = StatusNote(status, ownDate);
                 }
             }
             else if (isDateExact)
@@ -194,5 +190,28 @@ internal static class Gedcom7RequiredStructures
                 ordinance.Children[i] = status.ToNote($"Status: {status.Payload}");
             }
         }
+    }
+
+    // The NOTE for a status and its date, such as "Status: COMPLETED, summer 10:00 (as told)", with the extension
+    // structures under both.
+    private static Gedcom7Node StatusNote(Gedcom7Node status, Gedcom7Node date)
+    {
+        var time = date.Children.Find(child => child.Tag == "TIME");
+        var phrase = date.Children.Find(child => child.Tag == "PHRASE");
+        var said = string.Join(' ', new[] { date.Payload, time?.Payload }.Where(text => !string.IsNullOrEmpty(text)));
+
+        if (phrase != null)
+        {
+            said = said.Length == 0 ? phrase.Payload : $"{said} ({phrase.Payload})";
+        }
+
+        var note = status.ToNote(said.Length == 0 ? $"Status: {status.Payload}" : $"Status: {status.Payload}, {said}");
+
+        foreach (var structure in date.Children)
+        {
+            note.Children.AddRange(structure.Tag.StartsWith('_') ? [structure] : structure.Children.Where(child => child.Tag.StartsWith('_')));
+        }
+
+        return note;
     }
 }

@@ -1208,13 +1208,6 @@ public class GedcomRecordReader
                         Warn(GedcomReaderWarningCode.EmptyNoteDropped, "This note has no text, so it was dropped, along with the links to it.", RecordLine(note), note.XRefID);
                         removedNotes.Add(note.XRefID);
                         current = null;
-
-                        // Other links to the note are removed at the end of the file, but a NAME with nothing else is
-                        // dropped as soon as it ends.
-                        if (parseState.Records.ElementAtOrDefault(1) is GedcomName noted)
-                        {
-                            noted.Notes.Remove(note.XRefID);
-                        }
                     }
 
                     break;
@@ -5850,16 +5843,52 @@ public class GedcomRecordReader
 
     // The reader drops a note with no text along with the links to it (EmptyNoteDropped). A link read before the note
     // was known to be empty, such as the one to a note written in place, is removed here, so neither writer writes a
-    // pointer to a note that isn't there. A source's DATA notes are kept apart from its other notes.
+    // pointer to a note that isn't there. A source's DATA notes are kept apart from its other notes. A NAME with nothing
+    // but such links is dropped too, as one with nothing under it is when it ends.
     private void RemoveLinksToRemovedNotes()
     {
+        var emptyNames = new HashSet<GedcomRecord>(ReferenceEqualityComparer.Instance);
+
         foreach (var (holder, xref) in noteLinks.Where(link => removedNotes.Contains(link.Xref)))
         {
             holder.Notes.Remove(xref);
             (holder as GedcomSourceRecord)?.DataNotes.Remove(xref);
+
+            if (holder is GedcomName { IsEmpty: true })
+            {
+                emptyNames.Add(holder);
+            }
         }
 
         noteLinks = null;
+
+        if (emptyNames.Count > 0)
+        {
+            RemoveNames(emptyNames);
+        }
+    }
+
+    // The first name read is the preferred one, so when it is removed the next one is.
+    private void RemoveNames(HashSet<GedcomRecord> namesToRemove)
+    {
+        foreach (var names in Database.Individuals.Select(individual => individual.Names))
+        {
+            var isPreferredRemoved = false;
+
+            for (var i = names.Count - 1; i >= 0; i--)
+            {
+                if (namesToRemove.Contains(names[i]))
+                {
+                    isPreferredRemoved |= names[i].PreferredName;
+                    names.RemoveAt(i);
+                }
+            }
+
+            if (isPreferredRemoved && names.Count > 0)
+            {
+                names[0].PreferredName = true;
+            }
+        }
     }
 
     private string AddNoteRecord(GedcomRecord record)

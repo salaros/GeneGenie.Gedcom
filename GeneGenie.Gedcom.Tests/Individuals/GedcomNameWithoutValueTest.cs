@@ -100,4 +100,34 @@ public sealed class GedcomNameWithoutValueTest : IDisposable
 
         Assert.Equal([0, 1], reader.Database.Individuals.Single().Names.Select(name => name.Sources.Count));
     }
+
+    /// <summary>
+    /// A NAME that only points to a note is read as a name until the note turns out to be empty, which can be after the
+    /// person, and the next name is then the preferred one.
+    /// </summary>
+    /// <param name="recordLines">The records, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("0 @I1@ INDI|1 NAME|2 NOTE @N1@|1 NAME John /Smith/|1 NAME Jack /Roe/|0 @N1@ NOTE")]
+    [InlineData("0 @N1@ NOTE|0 @I1@ INDI|1 NAME|2 NOTE @N1@|1 NAME John /Smith/|1 NAME Jack /Roe/")]
+    public void Name_with_only_a_link_to_an_empty_note_is_not_read(string recordLines)
+    {
+        var path = files.Write(TempGedcomFiles.Gedcom("UTF-8", recordLines.Split('|')));
+
+        var reader = GedcomRecordReader.CreateReader(path);
+
+        Assert.Equal([("John /Smith/", true), ("Jack /Roe/", false)], reader.Database.Individuals.Single().Names.Select(name => (name.Name, name.PreferredName)));
+    }
+
+    /// <summary>
+    /// A NAME with a real note beside the empty one is kept, and stays the preferred name.
+    /// </summary>
+    [Fact]
+    public void Name_with_an_empty_note_and_another_one_is_kept()
+    {
+        var path = files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", "1 NAME", "2 NOTE @N1@", "2 NOTE Not known", "1 NAME John", "0 @N1@ NOTE"));
+
+        var reader = GedcomRecordReader.CreateReader(path);
+
+        Assert.Equal([(1, true), (0, false)], reader.Database.Individuals.Single().Names.Select(name => (name.Notes.Count, name.PreferredName)));
+    }
 }
