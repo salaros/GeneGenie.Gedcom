@@ -391,7 +391,7 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
             }
         }
 
-        if (Date != null || !string.IsNullOrEmpty(Text) || FurtherTexts.Count > 0 || WebAddresses.Count > 0)
+        if (Date != null || !string.IsNullOrEmpty(Text) || FurtherTexts.Count > 0 || WebAddresses.Count > 0 || KeptLinesUnder("DATA", null)?.Count > 0)
         {
             if (levelPlusOne == null)
             {
@@ -435,6 +435,8 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
 
                 Util.SplitLineText(sw, webAddress, Level + 2, 248);
             }
+
+            OutputGedcom7LinesUnder(sw, "DATA", null, Level + 2);
         }
 
         if (Certainty != GedcomCertainty.Unknown)

@@ -217,8 +217,11 @@ public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRec
 
         string levelPlusOne = (Level + 1).ToString();
 
-        // A NAME that couldn't be read, such as a pointer, is written with the other lines kept as read.
-        if (!string.IsNullOrEmpty(Name) || !CustomTags.Exists(line => line.Tag == "NAME"))
+        // A NAME that couldn't be read, such as a pointer, is written with the other lines kept as read, though 5.5.1 has no
+        // pointer to nothing.
+        var isForGedcom7Writer = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+
+        if (!string.IsNullOrEmpty(Name) || !CustomTags.Exists(line => line.Tag == "NAME" && (isForGedcom7Writer || !line.IsGedcom7Only)))
         {
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);

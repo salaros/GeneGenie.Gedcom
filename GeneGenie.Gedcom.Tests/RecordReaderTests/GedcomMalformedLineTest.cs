@@ -20,12 +20,10 @@ public sealed class GedcomMalformedLineTest : IDisposable
     }
 
     /// <summary>
-    /// A line needs a level and a tag, and its value can't start with a control character.
+    /// A line with an id needs a tag, and a value can't start with a control character.
     /// </summary>
     /// <param name="line">The line.</param>
     [Theory]
-    [InlineData("1")]
-    [InlineData("1 ")]
     [InlineData("0 @I2@")]
     [InlineData("0 @I2@ ")]
     [InlineData("1 OCCU \u0007b")]
@@ -38,6 +36,23 @@ public sealed class GedcomMalformedLineTest : IDisposable
         var warnings = GedcomRecordReader.CreateReader(path).Warnings;
 
         Assert.Contains(warnings, warning => (warning.Code, warning.LineNumber) == (GedcomReaderWarningCode.ParseError, 8));
+    }
+
+    /// <summary>
+    /// A line with only a level says nothing, so it is reported and the rest of the file is read.
+    /// </summary>
+    /// <param name="line">The line.</param>
+    [Theory]
+    [InlineData("1")]
+    [InlineData("1 ")]
+    [InlineData("  2  ")]
+    public void Line_with_only_a_level_is_skipped(string line)
+    {
+        var path = files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", line, "1 SEX M"));
+
+        var reader = GedcomRecordReader.CreateReader(path);
+
+        Assert.Equal((GedcomReaderWarningCode.UnknownTag, 7, GedcomSex.Male), (reader.Warnings.Single().Code, reader.Warnings.Single().LineNumber, reader.Database.Individuals.Single().Sex));
     }
 
     /// <summary>

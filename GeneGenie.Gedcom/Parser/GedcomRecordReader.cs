@@ -361,7 +361,7 @@ public partial class GedcomRecordReader
                     else if (bom[0] == 0x00 && bom[1] == 0x00 && bom[2] == 0xFE && bom[3] == 0xFF)
                     {
                         Parser.Charset = GedcomCharset.UTF16LE;
-                        enc = Encoding.UTF32;
+                        enc = new UTF32Encoding(bigEndian: true, byteOrderMark: true);
                     }
                     else if (bom[0] == 0x00 && bom[2] == 0x00)
                     {
@@ -392,6 +392,13 @@ public partial class GedcomRecordReader
             {
                 var line = TakeLine();
                 CountLines();
+
+                if (IsOnlyALevel(line))
+                {
+                    Warn(GedcomReaderWarningCode.UnknownTag, "This line has a level but no tag, so it was skipped.");
+                    continue;
+                }
+
                 Parser.GedcomParse(line);
 
                 // The lines read with this one are counted after it, so a warning about it has its own number.
@@ -570,6 +577,7 @@ public partial class GedcomRecordReader
                         famLink.FatherPedigree = family.GetHusbandLinkageType(childID);
                         famLink.MotherPedigree = family.GetWifeLinkageType(childID);
                         SetPedigreeFromParents(famLink);
+                        var pedigreeOfFamily = famLink.Pedigree;
 
                         // check BIRT event for a FAMC record, check ADOP for FAMC / ADOP records
                         foreach (GedcomIndividualEvent indiEv in child.Events)
@@ -609,6 +617,12 @@ public partial class GedcomRecordReader
                                         break;
                                 }
                             }
+                        }
+
+                        // One that the family's own lines give too isn't the event's alone.
+                        if (famLink.PedigreeOfEvent == pedigreeOfFamily)
+                        {
+                            famLink.PedigreeOfEvent = null;
                         }
 
                         SettleParentPedigree(family, childID, famLink);
@@ -768,6 +782,14 @@ public partial class GedcomRecordReader
         emptyLineCount = 0;
         nextLine = null;
         return line;
+    }
+
+    // Whether a line has a level, which has two digits at most, and nothing else, so skipping it loses nothing.
+    private static bool IsOnlyALevel(string line)
+    {
+        var text = line.Trim();
+
+        return text.Length is 1 or 2 && text.All(char.IsAsciiDigit);
     }
 
     // What the user is told when letters may have been read as others, or not at all.
@@ -7105,6 +7127,7 @@ public partial class GedcomRecordReader
             (GedcomAssociation association, 2, "ROLE") => current.Gedcom7LinesUnder("ROLE", association.Description),
             (GedcomFamilyLink link, 2, "PEDI") => current.Gedcom7LinesUnder("PEDI", link.Pedigree),
             (GedcomFamilyLink link, 2, "STAT") => current.Gedcom7LinesUnder("STAT", link.Status),
+            (GedcomSourceCitation, 2, "DATA") => current.Gedcom7LinesUnder("DATA", null),
             (GedcomSourceCitation citation, 2, "EVEN") => current.Gedcom7LinesUnder("EVEN", citation.EventType),
             (GedcomSourceCitation citation, 3, "ROLE") when grandparentTag == "EVEN" => current.Gedcom7LinesUnder("ROLE", citation.Role),
 

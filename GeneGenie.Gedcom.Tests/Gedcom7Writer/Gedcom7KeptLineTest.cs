@@ -296,6 +296,8 @@ public sealed class Gedcom7KeptLineTest : IDisposable
     [Theory]
     [InlineData("_URL", "0 @I1@ INDI|1 BIRT Y|2 _URL 12345", "1 BIRT Y|2 _URL 12345")]
     [InlineData("_URL", "0 @S1@ SOUR|1 TITL a|1 _URL 12345", "0 @S1@ SOUR|1 _URL 12345|1 TITL a")]
+    [InlineData("_URL", "0 @I1@ INDI|1 SOUR @S1@|2 DATA|3 DATE 1900|3 _URL 12345|0 @S1@ SOUR", "1 SOUR @S1@|2 DATA|3 DATE 1900|3 _URL 12345")]
+    [InlineData("_URL", "0 @I1@ INDI|1 SOUR @S1@|2 DATA|3 _URL 12345|4 _X y|0 @S1@ SOUR", "1 SOUR @S1@|2 DATA|3 _URL 12345|4 _X y")]
     [InlineData("_EMAIL", "0 @I1@ INDI|1 BIRT Y|2 _EMAIL 5|3 _X y", "1 BIRT Y|2 _EMAIL 5|3 _X y")]
     [InlineData("_AKA", "0 @I1@ INDI|1 _AKA Bob|2 _X y", "0 @I1@ INDI|1 _AKA Bob|2 _X y")]
     [InlineData("_UID", "0 @I1@ INDI|1 _UID 5", "0 @I1@ INDI|1 _UID 5")]
@@ -397,6 +399,42 @@ public sealed class Gedcom7KeptLineTest : IDisposable
     }
 
     /// <summary>
+    /// A long text that isn't a media type, but nearly is, is told from one at once.
+    /// </summary>
+    /// <returns>A task that ends when the file is written.</returns>
+    [Fact(Timeout = 20000)]
+    public async Task Long_text_that_is_not_a_media_type_is_replaced_at_once()
+    {
+        var nearlyMediaType = "text/plain" + string.Concat(Enumerable.Repeat(";      ", 40)) + "!";
+
+        var written = await Task.Run(() => Gedcom7Output.FromGedcom7(files, [], ["0 @O1@ OBJE", "1 FILE a.txt", $"2 FORM {nearlyMediaType}"]), TestContext.Current.CancellationToken);
+
+        Assert.Contains(written, line => line.StartsWith("2 FORM application/", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Family Tree Maker's pedigree of a child with both parents is written as PEDI, even where the child's adoption, too,
+    /// says it.
+    /// </summary>
+    /// <param name="pedigree">The pedigree with each parent.</param>
+    /// <param name="eventTag">The event that names the family.</param>
+    /// <param name="expected">The link to the family in the 7.0 file, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("Adopted", "ADOP", "1 FAMC @F1@|2 PEDI ADOPTED")]
+    [InlineData("Natural", "BIRT", "1 FAMC @F1@|2 PEDI BIRTH")]
+    public void Pedigree_that_a_family_and_an_event_give_is_written(string pedigree, string eventTag, string expected)
+    {
+        string[] recordLines =
+        [
+            "0 @F1@ FAM", "1 CHIL @I1@", $"2 _FREL {pedigree}", $"2 _MREL {pedigree}", "0 @I1@ INDI", $"1 {eventTag}", "2 FAMC @F1@", "1 FAMC @F1@",
+        ];
+
+        var written = Gedcom7Output.FromGedcom7(files, [], recordLines);
+
+        Assert.Equal(expected.Split('|'), Gedcom7Output.Structure(written, "1 FAMC @F1@"));
+    }
+
+    /// <summary>
     /// What a 7.0 file's header has that the library has no property for comes back too.
     /// </summary>
     /// <param name="headerLines">The lines of the header, separated by a bar.</param>
@@ -444,6 +482,7 @@ public sealed class Gedcom7KeptLineTest : IDisposable
     [InlineData("0 @L1@ _LOC Paris|1 _LAT @VOID@|2 _Q a|1 NAME b", "0 @L1@ _LOC Paris|1 NAME b")]
     [InlineData("0 @L1@ _LOC @VOID@|1 NAME b", "0 @L1@ _LOC|1 NAME b")]
     [InlineData("0 @L1@ _PLACE @VOID@|1 _X a", "0 @L1@ _PLACE|1 _X a")]
+    [InlineData("0 @U1@ SUBM|1 NAME @VOID@", "0 @U1@ SUBM|1 NAME Unknown")]
     public void Pointer_to_nothing_is_left_out_of_5_5_1(string recordLines, string expected)
     {
         var path = files.Write(Gedcom7SpecTests.Gedcom7Files.Gedcom7(recordLines.Split('|')));

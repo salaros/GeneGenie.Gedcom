@@ -31,7 +31,8 @@ public enum GedcomReaderWarningCode
     /// tags that couldn't be kept are reported with this code, such as one below a line the reader does
     /// read, a top-level record without an id, or a lone CONT or CONC line. That includes a custom tag, which
     /// starts with an underscore, under a line with nothing to keep it with, such as SEX, and a second line where
-    /// the library holds one. Unknown tags that were kept are reported as <see cref="UnknownTagKept"/> instead.
+    /// the library holds one. A line with a level and no tag is skipped with this code too. Unknown tags that were
+    /// kept are reported as <see cref="UnknownTagKept"/> instead.
     /// </summary>
     UnknownTag,
 

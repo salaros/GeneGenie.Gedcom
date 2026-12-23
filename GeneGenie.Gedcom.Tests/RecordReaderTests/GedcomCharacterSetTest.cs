@@ -40,6 +40,7 @@ public sealed class GedcomCharacterSetTest : IDisposable
     [InlineData("ISO-8859-1", Utf8, "José")]
     [InlineData("ANSI", Utf8, "José")]
     [InlineData("UNICODE", "utf-16", "a\uFFFDb")]
+    [InlineData("UNICODE", "utf-16BE", "Иван")]
     public void Named_character_set_is_read(string charValue, string encoding, string name)
     {
         var reader = Read(charValue, encoding, name);
@@ -47,6 +48,24 @@ public sealed class GedcomCharacterSetTest : IDisposable
         var read = (reader.Database.Repositories.Single().Name, reader.Warnings.Count);
 
         Assert.Equal((name, 0), read);
+    }
+
+    /// <summary>
+    /// A file that starts with a byte order mark is read as what the mark says.
+    /// </summary>
+    /// <param name="encoding">The encoding the file is written in.</param>
+    [Theory]
+    [InlineData("utf-16")]
+    [InlineData("utf-16BE")]
+    [InlineData("utf-32")]
+    [InlineData("utf-32BE")]
+    public void File_with_a_byte_order_mark_is_read(string encoding)
+    {
+        var reader = Read("UNICODE", encoding, "Иван", byteOrderMark: "\uFEFF");
+
+        var read = (reader.Database.Repositories.Single().Name, reader.Warnings.Count);
+
+        Assert.Equal(("Иван", 0), read);
     }
 
     /// <summary>
@@ -141,11 +160,11 @@ public sealed class GedcomCharacterSetTest : IDisposable
         Assert.Equal([(GedcomReaderWarningCode.InvalidValue, 5)], warnings.Select(warning => (warning.Code, warning.LineNumber)));
     }
 
-    private GedcomRecordReader Read(string charValue, string encoding, string name)
+    private GedcomRecordReader Read(string charValue, string encoding, string name, string byteOrderMark = "")
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         var path = files.NewPath();
-        var text = string.Join('\n', TempGedcomFiles.Gedcom(charValue, "0 @R1@ REPO", $"1 NAME {name}"));
+        var text = byteOrderMark + string.Join('\n', TempGedcomFiles.Gedcom(charValue, "0 @R1@ REPO", $"1 NAME {name}"));
         File.WriteAllBytes(path, Encoding.GetEncoding(encoding).GetBytes(text));
         return GedcomRecordReader.CreateReader(path, replaceXRefs: false);
     }

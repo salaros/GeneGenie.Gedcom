@@ -240,8 +240,9 @@ internal static partial class Gedcom7MultimediaFiles
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9+.-]+:")]
     private static partial Regex UrlScheme();
 
-    // grammar.abnf, MediaType: a type and a subtype of RFC 6838, and any parameters of RFC 9110.
-    [GeneratedRegex("""^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}([ \t]*;[ \t]*([A-Za-z0-9!#$%&'*+.^_`|~-]+=([A-Za-z0-9!#$%&'*+.^_`|~-]+|"([^"\\\r\n]|\\.)*"))?)*\z""")]
+    // grammar.abnf, MediaType: a type and a subtype of RFC 6838, and any parameters of RFC 9110. The space after a semicolon
+    // is matched only before a parameter, so that there is one way to match it: two take time without end on a long text.
+    [GeneratedRegex("""^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}([ \t]*;([ \t]*[A-Za-z0-9!#$%&'*+.^_`|~-]+=([A-Za-z0-9!#$%&'*+.^_`|~-]+|"([^"\\\r\n]|\\.)*"))?)*\z""")]
     private static partial Regex MediaTypeGrammar();
 
     [GeneratedRegex("^[A-Za-z]:")]
