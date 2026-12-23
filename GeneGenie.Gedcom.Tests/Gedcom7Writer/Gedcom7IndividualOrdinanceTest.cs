@@ -140,13 +140,21 @@ public sealed class Gedcom7IndividualOrdinanceTest : IDisposable
     }
 
     /// <summary>
-    /// The NOTE that replaces a status holds all that is under the status's date too.
+    /// The NOTE that replaces a status says what the status's date and the structures under it said, and has their
+    /// extension structures.
     /// </summary>
-    [Fact]
-    public void Status_written_as_a_note_keeps_what_is_under_its_date()
+    /// <param name="statusLines">The lines under STAT, separated by a bar.</param>
+    /// <param name="expected">The NOTE, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("3 DATE summer|4 TIME 10:00|4 _Q z|3 _X y", "2 NOTE Status: COMPLETED, summer 10:00|3 _X y|3 _Q z")]
+    [InlineData("3 DATE summer|4 TIME 10:00|5 _T t|4 PHRASE ph|5 _P p", "2 NOTE Status: COMPLETED, summer 10:00 (ph)|3 _T t|3 _P p")]
+    [InlineData("3 DATE ABT 1900|4 PHRASE a|5 CONT b", "2 NOTE Status: COMPLETED, ABT 1900 (a|3 CONT b)")]
+    [InlineData("3 DATE|4 PHRASE ph", "2 NOTE Status: COMPLETED, ph")]
+    [InlineData("3 DATE|4 TIME 10:00", "2 NOTE Status: COMPLETED, 10:00")]
+    public void Status_written_as_a_note_keeps_what_is_under_its_date(string statusLines, string expected)
     {
-        var lines = Gedcom7Output.FromGedcom7(files, [], "0 @I1@ INDI", "1 BAPL", "2 STAT COMPLETED", "3 DATE summer", "4 TIME 10:00", "4 _Q z", "3 _X y");
+        var written = Gedcom7Output.FromGedcom7(files, [], ["0 @I1@ INDI", "1 BAPL", "2 STAT COMPLETED", .. statusLines.Split('|')]);
 
-        Assert.Equal(["1 BAPL", "2 NOTE Status: COMPLETED, summer 10:00", "3 _X y", "3 _Q z"], Gedcom7Output.Structure(lines, "1 BAPL"));
+        Assert.Equal(["1 BAPL", .. expected.Split('|')], Gedcom7Output.Structure(written, "1 BAPL"));
     }
 }
