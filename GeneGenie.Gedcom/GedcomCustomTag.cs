@@ -46,6 +46,13 @@ public class GedcomCustomTag
     internal bool IsGedcom7Only { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the reader kept this line without knowing its tag, and GEDCOM 7.0 doesn't
+    /// have the tag there either, such as MacFamilyTree's DEED on a person. The GEDCOM 7.0 writer writes it as an
+    /// extension tag, _DEED, because 7.0 allows no other tag it doesn't define.
+    /// </summary>
+    internal bool IsUnknownToGedcom7 { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether this is a citation's ROLE from a GEDCOM 7.0 file, which is written to
     /// GEDCOM 5.5.1 as a role it has or else in brackets.
     /// </summary>
@@ -113,7 +120,7 @@ public class GedcomCustomTag
         sw.Write(Environment.NewLine);
         sw.Write(level.ToString());
         sw.Write(" ");
-        sw.Write(Tag);
+        sw.Write(isForGedcom7Writer && IsUnknownToGedcom7 ? ExtensionTag(Tag) : Tag);
 
         if (IsPointer)
         {
@@ -136,6 +143,16 @@ public class GedcomCustomTag
         {
             child.Output(sw, level + 1);
         }
+    }
+
+    /// <summary>
+    /// Gives a tag the underscore that GEDCOM calls for in a tag it doesn't define, unless it has one.
+    /// </summary>
+    /// <param name="tag">The tag.</param>
+    /// <returns>The tag, starting with an underscore.</returns>
+    internal static string ExtensionTag(string tag)
+    {
+        return tag.StartsWith('_') ? tag : $"_{tag}";
     }
 
     /// <summary>

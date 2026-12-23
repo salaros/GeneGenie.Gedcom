@@ -63,7 +63,10 @@ public class GedcomUserDefinedRecord : GedcomRecord
         sw.Write(" @");
         sw.Write(XrefId);
         sw.Write("@ ");
-        sw.Write(Tag);
+
+        // 7.0 allows only an extension tag for a record it doesn't have. SNOTE is its own shared note record.
+        var needsExtensionTag = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } && Tag != "SNOTE";
+        sw.Write(needsExtensionTag ? GedcomCustomTag.ExtensionTag(Tag) : Tag);
 
         if (!string.IsNullOrEmpty(Value))
         {

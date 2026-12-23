@@ -112,6 +112,7 @@ internal static partial class Gedcom7Migration
             }
 
             RemoveEmptyStructures(record);
+            MigrateCivilMarriages(record);
             Gedcom7RequiredStructures.AddToRecord(record);
             MigrateSubstructures(record, sourceSystem, isReadFromGedcom7);
         }
@@ -149,6 +150,42 @@ internal static partial class Gedcom7Migration
             {
                 MigrateDate(date, isExact: true, isReadFromGedcom7);
             }
+        }
+    }
+
+    // MRCI, a civil marriage, is MacFamilyTree's own tag, so it becomes a MARR whose TYPE, or else a note, says what kind
+    // it was. It goes after the family's own MARRs, the first of which is the marriage that programs show.
+    private static void MigrateCivilMarriages(Gedcom7Node record)
+    {
+        const string CivilMarriage = "Civil Marriage";
+
+        if (record.Tag != "FAM")
+        {
+            return;
+        }
+
+        var civilMarriages = record.Children.Where(child => child.Tag == "MRCI").ToList();
+        var lastMarriage = record.Children.FindLast(child => child.Tag == "MARR");
+
+        foreach (var marriage in civilMarriages)
+        {
+            marriage.Tag = "MARR";
+            var type = marriage.Children.Find(child => child.Tag == "TYPE");
+
+            if (type == null)
+            {
+                marriage.Children.Insert(0, new Gedcom7Node("TYPE", CivilMarriage));
+            }
+            else if (!type.Payload.Trim().Equals(CivilMarriage, StringComparison.OrdinalIgnoreCase))
+            {
+                marriage.Children.Add(new Gedcom7Node("NOTE", CivilMarriage));
+            }
+        }
+
+        if (lastMarriage != null)
+        {
+            record.Children.RemoveAll(civilMarriages.Contains);
+            record.Children.InsertRange(record.Children.IndexOf(lastMarriage) + 1, civilMarriages);
         }
     }
 

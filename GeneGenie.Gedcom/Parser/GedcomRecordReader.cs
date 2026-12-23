@@ -1496,6 +1496,7 @@ public class GedcomRecordReader
         if (tag is not ("CONT" or "CONC") && CanKeepTagOn(current))
         {
             StartCustomTag(current);
+            current.CustomTags[^1].IsUnknownToGedcom7 = !Gedcom7UnreadTags.IsValidUnder(current, tag);
             Warn(GedcomReaderWarningCode.UnknownTagKept, $"The reader doesn't read {tag} here, so it and the lines under it were kept as they are.");
             return;
         }
