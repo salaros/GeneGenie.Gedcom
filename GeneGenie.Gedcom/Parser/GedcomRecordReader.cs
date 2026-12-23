@@ -903,6 +903,15 @@ public class GedcomRecordReader
 
                 isUnderKeptCustomTag = true;
             }
+            else if (isHeld)
+            {
+                isUnderKeptCustomTag = true;
+            }
+        }
+
+        if (!isUnderKeptCustomTag)
+        {
+            WarnDeepCustomTag(current);
         }
 
         if (current == null)
@@ -1083,10 +1092,11 @@ public class GedcomRecordReader
                 parseState.Records.Push(current);
             }
         }
-        else if (!isUnderKeptCustomTag)
+        else if (!isUnderKeptCustomTag && (unknownTagLevel < 0 || level < unknownTagLevel))
         {
-            // Lines under a custom tag that belongs to this record are kept with the tag, so the record's
-            // own reader doesn't mistake them for its date, text and so on (issue #166).
+            // Lines under a custom tag that belongs to this record are kept with the tag, and those under a dropped
+            // tag are dropped with it, so the record's own reader doesn't mistake them for its date, text and so on
+            // (issue #166).
             switch (current.RecordType)
             {
                 case GedcomRecordType.Header:
@@ -1501,8 +1511,35 @@ public class GedcomRecordReader
             return;
         }
 
+        WarnDroppedTag();
+    }
+
+    private void WarnDroppedTag()
+    {
         unknownTagLevel = level;
         Warn(GedcomReaderWarningCode.UnknownTag, $"The reader doesn't read {tag} here, so it and the lines under it were dropped.");
+    }
+
+    // Reports a custom tag that isn't directly under a record, where it would be kept, nor under a value it can be kept
+    // with, unless it is one that the library reads.
+    private void WarnDeepCustomTag(GedcomRecord current)
+    {
+        if (!tag.StartsWith('_') || customTagParents.Count > 0 || current == null || level <= current.ParsingLevel + 1
+            || (unknownTagLevel >= 0 && level > unknownTagLevel)
+            || current is GedcomCustomRecord or GedcomLocationRecord or GedcomUserDefinedRecord || IsReadUnderValue(current))
+        {
+            return;
+        }
+
+        WarnDroppedTag();
+    }
+
+    // The custom tags the library reads under a value: the kind of parent under a family's CHIL, and the file to show first
+    // under a multimedia record's FILE.
+    private bool IsReadUnderValue(GedcomRecord current)
+    {
+        return (current is GedcomFamilyRecord && tag is "_FREL" or "_MREL" && parseState.PreviousTag == "CHIL")
+            || (current is GedcomMultimediaRecord && tag == "_PRIM" && level == current.ParsingLevel + 2);
     }
 
     // The line the record starts on, or the current line for a record that isn't top-level.
@@ -1820,25 +1857,10 @@ public class GedcomRecordReader
 
         headerRecord = parseState.Records.Peek() as GedcomHeader;
 
-        if (tag.StartsWith("_"))
+        if (tag.StartsWith('_'))
         {
-            switch (tag)
-            {
-                default:
-                    GedcomCustomRecord custom = new GedcomCustomRecord();
-                    custom.Level = level;
-                    custom.XRefID = xrefId;
-                    custom.Tag = tag;
-
-                    if (lineValueType == GedcomLineValueType.DataType)
-                    {
-                        custom.Classification = lineValue;
-                    }
-
-                    // TODO: may want to use customs at some point
-                    parseState.Records.Push(custom);
-                    break;
-            }
+            // Kept as a custom tag.
+            return;
         }
 
         if (level == headerRecord.ParsingLevel + 1)
@@ -1903,12 +1925,16 @@ public class GedcomRecordReader
 
                     break;
                 case "DEST":
+                case "PLAC":
+                case "SUBN":
+                    // The library has no property for these, so they are written back as they were read.
+                    StartCustomTag(headerRecord);
+                    break;
+                case "GEDC":
                     break;
                 case "SUBM":
                     string submXref = AddSubmitterRecord(headerRecord);
                     headerRecord.SubmitterXRefID = submXref;
-                    break;
-                case "SUBN":
                     break;
                 case "COPR":
                     if (lineValueType == GedcomLineValueType.DataType)
@@ -1931,8 +1957,6 @@ public class GedcomRecordReader
                     }
 
                     break;
-                case "PLAC":
-                    break;
                 case "DATE":
                     GedcomDate date = new GedcomDate(Database);
                     date.Level = level;
@@ -1945,6 +1969,9 @@ public class GedcomRecordReader
                     break;
                 case "NOTE":
                     AddNoteRecord(headerRecord);
+                    break;
+                default:
+                    WarnUnknownTag();
                     break;
             }
         }
@@ -1973,8 +2000,13 @@ public class GedcomRecordReader
                             break;
                         case "GEDC":
                             break;
+                        default:
+                            WarnUnknownTag();
+                            break;
                     }
 
+                    break;
+                case "FORM" when parseState.ParentTag(level) == "GEDC":
                     break;
                 case "CORP":
                     if (lineValueType == GedcomLineValueType.DataType)
@@ -1999,6 +2031,9 @@ public class GedcomRecordReader
                         headerRecord.TransmissionDate.Time = lineValue;
                     }
 
+                    break;
+                default:
+                    WarnUnknownTag();
                     break;
             }
         }
@@ -2148,11 +2183,14 @@ public class GedcomRecordReader
                     }
 
                     break;
+                default:
+                    WarnUnknownTag();
+                    break;
             }
         }
-        else if (level == headerRecord.ParsingLevel + 4)
+        else if (level != headerRecord.ParsingLevel + 4 || !AddressParse(headerRecord.CorporationAddress, tag, lineValue, lineValueType))
         {
-            AddressParse(headerRecord.CorporationAddress, tag, lineValue, lineValueType);
+            WarnUnknownTag();
         }
     }
 
@@ -2472,6 +2510,10 @@ public class GedcomRecordReader
                     familyRecord.UserReferenceType = lineValue;
                 }
             }
+            else
+            {
+                WarnUnknownTag();
+            }
         }
 
         // not valid GEDCOM, but Family Tree Maker adds ADOP/FOST tags
@@ -2514,6 +2556,9 @@ public class GedcomRecordReader
                             break;
                     }
 
+                    break;
+                default:
+                    WarnUnknownTag();
                     break;
             }
         }
@@ -3557,15 +3602,10 @@ public class GedcomRecordReader
                     individualRecord.UserReferenceType = lineValue;
                 }
             }
-            else
+            else if (!AddressParse(individualRecord.Address, tag, lineValue, lineValueType))
             {
-                AddressParse(individualRecord.Address, tag, lineValue, lineValueType);
+                WarnUnknownTag();
             }
-        }
-        else if ((!string.IsNullOrEmpty(parseState.PreviousTag)) &&
-                    level == parseState.PreviousLevel)
-        {
-            AddressParse(individualRecord.Address, tag, lineValue, lineValueType);
         }
         else
         {
@@ -3720,6 +3760,9 @@ public class GedcomRecordReader
                             }
 
                             break;
+                        default:
+                            WarnUnknownTag();
+                            break;
                     }
                 }
                 else if (parseState.PreviousTag == "FORM")
@@ -3730,6 +3773,14 @@ public class GedcomRecordReader
                         // TODO: GedcomMultiMediaFile should use the enum?
                         multimediaRecord.Files[multimediaRecord.Files.Count - 1].SourceMediaType = lineValue;
                     }
+                    else
+                    {
+                        WarnUnknownTag();
+                    }
+                }
+                else
+                {
+                    WarnUnknownTag();
                 }
             }
             else if (level == multimediaRecord.ParsingLevel + 3)
@@ -3738,6 +3789,14 @@ public class GedcomRecordReader
                 {
                     multimediaRecord.Files[^1].SourceMediaType = lineValue;
                 }
+                else
+                {
+                    WarnUnknownTag();
+                }
+            }
+            else
+            {
+                WarnUnknownTag();
             }
         }
         else
@@ -3815,6 +3874,10 @@ public class GedcomRecordReader
                 {
                     noteRecord.UserReferenceType = lineValue;
                 }
+            }
+            else
+            {
+                WarnUnknownTag();
             }
         }
         else
@@ -4017,7 +4080,7 @@ public class GedcomRecordReader
         }
 
         // _ParseState.PreviousLevel + 2)
-        else if ((!string.IsNullOrEmpty(parseState.PreviousTag)) && level == repositoryRecord.Level + 2)
+        else if ((!string.IsNullOrEmpty(parseState.PreviousTag)) && level == repositoryRecord.ParsingLevel + 2)
         {
             if (parseState.PreviousTag == "REFN" && tag == "TYPE")
             {
@@ -4026,15 +4089,10 @@ public class GedcomRecordReader
                     repositoryRecord.UserReferenceType = lineValue;
                 }
             }
-            else
+            else if (!AddressParse(repositoryRecord.Address, tag, lineValue, lineValueType))
             {
-                AddressParse(repositoryRecord.Address, tag, lineValue, lineValueType);
+                WarnUnknownTag();
             }
-        }
-        else if ((!string.IsNullOrEmpty(parseState.PreviousTag)) &&
-                    level == parseState.PreviousLevel)
-        {
-            AddressParse(repositoryRecord.Address, tag, lineValue, lineValueType);
         }
         else
         {
@@ -4176,7 +4234,7 @@ public class GedcomRecordReader
                     break;
             }
         }
-        else if ((!string.IsNullOrEmpty(parseState.PreviousTag)) && level == sourceRecord.Level + 2)
+        else if ((!string.IsNullOrEmpty(parseState.PreviousTag)) && level == sourceRecord.ParsingLevel + 2)
         {
             if (parseState.PreviousTag == "REFN" && tag == "TYPE")
             {
@@ -4196,6 +4254,9 @@ public class GedcomRecordReader
                     case "CONC":
                         sourceRecord.OriginatorText.Append(lineValue);
                         break;
+                    default:
+                        WarnUnknownTag();
+                        break;
                 }
             }
             else if (sourceRecord.TitleText != null)
@@ -4209,6 +4270,9 @@ public class GedcomRecordReader
                     case "CONC":
                         sourceRecord.TitleText.Append(lineValue);
                         break;
+                    default:
+                        WarnUnknownTag();
+                        break;
                 }
             }
             else if (sourceRecord.PublicationText != null)
@@ -4221,6 +4285,9 @@ public class GedcomRecordReader
                         break;
                     case "CONC":
                         sourceRecord.PublicationText.Append(lineValue);
+                        break;
+                    default:
+                        WarnUnknownTag();
                         break;
                 }
             }
@@ -4236,6 +4303,9 @@ public class GedcomRecordReader
                         break;
                     case "CONC":
                         sourceRecord.TextText.Append(lineValue);
+                        break;
+                    default:
+                        WarnUnknownTag();
                         break;
                 }
             }
@@ -4321,13 +4391,16 @@ public class GedcomRecordReader
                         sourceRecord.Notes.Remove(xref);
                         sourceRecord.DataNotes.Add(xref);
                         break;
+                    default:
+                        WarnUnknownTag();
+                        break;
                 }
             }
         }
 
         // _ParseState.PreviousLevel + 3)
-        else if ((!string.IsNullOrEmpty(parseState.PreviousTag)) && level == sourceRecord.Level + 3
-            && sourceRecord.EventsRecorded.Count >0)
+        else if ((!string.IsNullOrEmpty(parseState.PreviousTag)) && level == sourceRecord.ParsingLevel + 3
+            && sourceRecord.EventsRecorded.Count > 0)
         {
             GedcomRecordedEvent recordedEvent = sourceRecord.EventsRecorded[sourceRecord.EventsRecorded.Count - 1];
             switch (tag)
@@ -4360,6 +4433,9 @@ public class GedcomRecordReader
                     }
 
                     parseState.Records.Push(place);
+                    break;
+                default:
+                    WarnUnknownTag();
                     break;
             }
         }
@@ -4573,9 +4649,12 @@ public class GedcomRecordReader
             }
         }
         else if ((!string.IsNullOrEmpty(parseState.PreviousTag)) &&
-                    level == submitterRecord.Level + 2)
+                    level == submitterRecord.ParsingLevel + 2)
         {
-            AddressParse(submitterRecord.Address, tag, lineValue, lineValueType);
+            if (!AddressParse(submitterRecord.Address, tag, lineValue, lineValueType))
+            {
+                WarnUnknownTag();
+            }
         }
         else
         {
@@ -4602,14 +4681,7 @@ public class GedcomRecordReader
                     }
                     else
                     {
-                        GedcomSubmitterRecord submitter = new GedcomSubmitterRecord();
-                        submitter.Level = 0; // new top level submitter, always 0;
-                        submitter.ParsingLevel = level;
-                        submitter.XRefID = Database.GenerateXref("SUBM");
-
-                        parseState.Records.Push(submitter);
-
-                        submissionRecord.Submitter = submitter.XRefID;
+                        submissionRecord.Submitter = AddSubmitterRecord(submissionRecord);
                     }
 
                     break;
@@ -4628,31 +4700,32 @@ public class GedcomRecordReader
 
                     break;
                 case "ANCE":
-                    if (lineValueType == GedcomLineValueType.DataType)
+                    if (ReadGenerations() is { } generationsOfAncestors)
                     {
-                        int num = 0;
-                        if (int.TryParse(lineValue, out num))
-                        {
-                            submissionRecord.GenerationsOfAncestors = num;
-                        }
+                        submissionRecord.GenerationsOfAncestors = generationsOfAncestors;
                     }
 
                     break;
                 case "DESC":
-                    if (lineValueType == GedcomLineValueType.DataType)
+                    if (ReadGenerations() is { } generationsOfDescendants)
                     {
-                        int num = 0;
-                        if (int.TryParse(lineValue, out num))
-                        {
-                            submissionRecord.GenerationsOfDecendants = num;
-                        }
+                        submissionRecord.GenerationsOfDecendants = generationsOfDescendants;
                     }
 
                     break;
                 case "ORDI":
                     if (lineValueType == GedcomLineValueType.DataType)
                     {
-                        submissionRecord.OrdinanceProcessFlag = string.Compare(lineValue, "YES", true) == 0;
+                        var isYes = lineValue.Trim().Equals("yes", StringComparison.OrdinalIgnoreCase);
+
+                        if (isYes || lineValue.Trim().Equals("no", StringComparison.OrdinalIgnoreCase))
+                        {
+                            submissionRecord.OrdinanceProcessFlag = isYes;
+                        }
+                        else
+                        {
+                            Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't yes or no, which ORDI has, so it was ignored.");
+                        }
                     }
 
                     break;
@@ -4682,6 +4755,23 @@ public class GedcomRecordReader
             // shouldn't be here
             WarnUnknownTag();
         }
+    }
+
+    // Reads a submission record's number of generations, or returns null after reporting a value that isn't a number.
+    private int? ReadGenerations()
+    {
+        if (lineValueType != GedcomLineValueType.DataType)
+        {
+            return null;
+        }
+
+        if (int.TryParse(lineValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var generations))
+        {
+            return generations;
+        }
+
+        Warn(GedcomReaderWarningCode.InvalidValue, $"{lineValue} isn't a number of generations, so it was ignored.");
+        return null;
     }
 
     private void ReadEventRecord()
@@ -5036,9 +5126,9 @@ public class GedcomRecordReader
                         break;
                 }
             }
-            else if (parseState.PreviousTag != string.Empty && level == eventRecord.ParsingLevel + 2)
+            else if (level != eventRecord.ParsingLevel + 2 || !AddressParse(eventRecord.Address, tag, lineValue, lineValueType))
             {
-                AddressParse(eventRecord.Address, tag, lineValue, lineValueType);
+                WarnUnknownTag();
             }
         }
     }
@@ -5085,7 +5175,14 @@ public class GedcomRecordReader
                 case "WIDTH":
                     link.Crop.Width = value;
                     break;
+                default:
+                    WarnUnknownTag();
+                    break;
             }
+        }
+        else
+        {
+            WarnUnknownTag();
         }
     }
 
@@ -5176,6 +5273,10 @@ public class GedcomRecordReader
                         variation.VariationType = lineValue;
                     }
                 }
+                else
+                {
+                    WarnUnknownTag();
+                }
             }
             else if (parseState.PreviousTag == "MAP")
             {
@@ -5193,6 +5294,14 @@ public class GedcomRecordReader
                         place.Longitude = lineValue;
                     }
                 }
+                else
+                {
+                    WarnUnknownTag();
+                }
+            }
+            else
+            {
+                WarnUnknownTag();
             }
         }
         else
@@ -5356,6 +5465,10 @@ public class GedcomRecordReader
                         Warn(GedcomReaderWarningCode.InvalidValue, $"This {tag} line can't continue the {parseState.PreviousTag} above it, so its text, {lineValue}, wasn't read.");
                     }
                 }
+                else
+                {
+                    WarnUnknownTag();
+                }
             }
         }
         else if (parseState.PreviousTag != string.Empty && level == sourceCitation.ParsingLevel + 3)
@@ -5372,6 +5485,10 @@ public class GedcomRecordReader
                 else if (tag == "CONT")
                 {
                     sourceCitation.WebAddresses[last] += Environment.NewLine + lineValue;
+                }
+                else
+                {
+                    WarnUnknownTag();
                 }
             }
             else if (parseState.PreviousTag == "TEXT" || parseState.PreviousTag == "CONC" || parseState.PreviousTag == "CONT")
@@ -5396,6 +5513,14 @@ public class GedcomRecordReader
                     sourceCitation.ParsedText.Append(Environment.NewLine);
                     sourceCitation.ParsedText.Append(lineValue);
                 }
+                else
+                {
+                    WarnUnknownTag();
+                }
+            }
+            else
+            {
+                WarnUnknownTag();
             }
         }
         else
@@ -5492,6 +5617,10 @@ public class GedcomRecordReader
                     record.StatusChangeDate.Level = level;
                     parseState.Records.Push(record.StatusChangeDate);
                 }
+            }
+            else
+            {
+                WarnUnknownTag();
             }
         }
         else
@@ -5790,6 +5919,14 @@ public class GedcomRecordReader
                         variation.VariationType = lineValue;
                     }
                 }
+                else
+                {
+                    WarnUnknownTag();
+                }
+            }
+            else
+            {
+                WarnUnknownTag();
             }
         }
         else
@@ -5843,6 +5980,9 @@ public class GedcomRecordReader
                 case "SOUR":
                     AddSourceCitation(date);
                     break;
+                default:
+                    WarnUnknownTag();
+                    break;
             }
         }
         else if (level == date.ParsingLevel + 2)
@@ -5856,6 +5996,9 @@ public class GedcomRecordReader
                         date.Time = lineValue;
                     }
 
+                    break;
+                default:
+                    WarnUnknownTag();
                     break;
             }
         }
@@ -5928,6 +6071,10 @@ public class GedcomRecordReader
                 }
 
                 citation.MediaTypes[citation.MediaTypes.Count - 1] = sourceMediaType;
+            }
+            else
+            {
+                WarnUnknownTag();
             }
         }
         else
@@ -6234,7 +6381,7 @@ public class GedcomRecordReader
         {
             GedcomSubmitterRecord submitter = new GedcomSubmitterRecord();
             submitter.Level = 0; // always level 0
-            submitter.ParsingLevel = level + 1;
+            submitter.ParsingLevel = level;
             submitter.XRefID = Database.GenerateXref("S");
             parseState.Records.Push(submitter);
 
@@ -6352,10 +6499,9 @@ public class GedcomRecordReader
             (GedcomIndividualEvent adoption, 3, "PHRASE") when parentTag == "ADOP"
                 => (current.Gedcom7LinesUnder(parentTag, adoption.AdoptedBy), true),
 
-            // The product the file was written for, the default form of the file's places, and the header's
-            // extension structures, which 5.5.1's header can hold too.
+            // The product the file was written for and the default form of the file's places, which 5.5.1's header can
+            // hold too.
             (GedcomHeader, 1, "DEST" or "PLAC") => (current.CustomTags, false),
-            (GedcomHeader, 1, _) when Parser.Tag.StartsWith('_') => (current.CustomTags, false),
             (GedcomIndividualRecord, 1, "BAPL" or "CONL" or "ENDL" or "SLGC") => (current.CustomTags, false),
             (GedcomIndividualRecord, 1, "INIL") => (current.CustomTags, true),
             (GedcomIndividualRecord or GedcomFamilyRecord, 1, "NO") => (current.CustomTags, true),
@@ -6473,16 +6619,17 @@ public class GedcomRecordReader
     }
 
     /// <summary>
-    /// Keeps a GEDCOM 7.0 file's extension structure, such as <c>_X</c>, under a line the library reads into a
-    /// property, such as a family's CHIL or a source's TITL, with every line under it, so it is written back. It is
-    /// kept with the value as read and written after the value while the value is unchanged, to 7.0 and to 5.5.1,
-    /// which allows user-defined tags there too.
+    /// Keeps an extension structure, or custom tag, such as <c>_X</c>, under a line the library reads into a property,
+    /// such as a family's CHIL or a source's TITL, with every line under it, so it is written back. It is kept with the
+    /// value as read and written after the value while the value is unchanged, to 7.0 and to 5.5.1, which allows
+    /// user-defined tags there too.
     /// </summary>
     /// <param name="current">The record the line belongs to, after the stack has been popped to its level.</param>
     /// <returns>True if the line was kept, so the record's reader should leave it alone.</returns>
     private bool KeepExtensionUnderValue(GedcomRecord current)
     {
-        if (!Parser.IsGedcom7 || current == null || customTagParents.Count > 0 || !Parser.Tag.StartsWith('_'))
+        // Not one that TagMap gives a standard tag, such as _URL.
+        if (current == null || customTagParents.Count > 0 || !Parser.Tag.StartsWith('_') || !tag.StartsWith('_') || IsReadUnderValue(current))
         {
             return false;
         }
@@ -6626,14 +6773,15 @@ public class GedcomRecordReader
     }
 
     /// <summary>
-    /// Keeps a GEDCOM 7.0 file's PHON, EMAIL, FAX or WWW after the three of each that an address has properties for.
-    /// 7.0 allows any number of each and 5.5.1 three, so the further ones are written to 7.0 only.
+    /// Keeps a PHON, EMAIL, FAX or WWW after the three of each that an address has properties for. 7.0 allows any number
+    /// of each and 5.5.1 three, so a 7.0 file's further ones are written to 7.0 only. A 5.5.1 file that has more anyway
+    /// has them written back.
     /// </summary>
     /// <param name="current">The record the line belongs to, after the stack has been popped to its level.</param>
     /// <returns>True if the line was kept, so the record's reader should leave it alone.</returns>
     private bool KeepFurtherContact(GedcomRecord current)
     {
-        if (!Parser.IsGedcom7 || current == null || customTagParents.Count > 0 || tag is not ("PHON" or "EMAIL" or "FAX" or "WWW"))
+        if (current == null || customTagParents.Count > 0 || tag is not ("PHON" or "EMAIL" or "FAX" or "WWW"))
         {
             return false;
         }
@@ -6658,7 +6806,7 @@ public class GedcomRecordReader
             return false;
         }
 
-        KeepGedcom7Structure(current, address.FurtherContacts, isGedcom7Only: true);
+        KeepGedcom7Structure(current, address.FurtherContacts, isGedcom7Only: Parser.IsGedcom7);
         return true;
     }
 
@@ -7020,7 +7168,7 @@ public class GedcomRecordReader
         }
 
         // Records that keep every line themselves, or whose lines the library writes afresh.
-        return current is not (GedcomHeader or GedcomDate or GedcomCustomRecord or GedcomLocationRecord or GedcomUserDefinedRecord);
+        return current is not (GedcomDate or GedcomCustomRecord or GedcomLocationRecord or GedcomUserDefinedRecord);
     }
 
     // tag mapping for broken GEDCOM, if it is just

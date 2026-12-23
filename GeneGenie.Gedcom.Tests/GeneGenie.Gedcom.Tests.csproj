@@ -49,6 +49,9 @@
         <None Update="Data\changedate.ged">
           <CopyToOutputDirectory>Always</CopyToOutputDirectory>
         </None>
+        <None Update="Data\Child-sealing.ged">
+          <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </None>
         <None Update="Data\name-spaced.ged">
             <CopyToOutputDirectory>Always</CopyToOutputDirectory>
         </None>

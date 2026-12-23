@@ -13,11 +13,9 @@ namespace GeneGenie.Gedcom;
 
 public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable<GedcomAddress>
 {
-    // The longest values GEDCOM 5.5.1 allows in an address.
-    private const int MaxPartLength = 60;
-    private const int MaxPostCodeLength = 10;
-    private const int MaxPhoneLength = 25;
-    private const int MaxInternetAddressLength = 120;
+    // The most characters of a value on one 5.5.1 line, which leaves room for its level, tag and line ending in the 255
+    // that a line may have.
+    private const int MaxLineValueLength = 240;
 
     private string addressLine;
     private string addressLine1;
@@ -760,8 +758,9 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
     /// Lines start at the given level.
     /// </summary>
     /// <remarks>
-    /// The GEDCOM 5.5.1 writer cuts each value to the length 5.5.1 allows it. The GEDCOM 7.0 writer writes each value
-    /// whole, because 7.0 gives them no length and has no line length limit.
+    /// Every value is written whole. 5.5.1's field sizes are "the minimum recommended field length", not a limit, but its
+    /// lines have at most 255 characters, so the 5.5.1 writer puts the rest of a longer value on CONC lines. 7.0 has no
+    /// line length limit.
     /// </remarks>
     /// <param name="sw">
     /// A <see cref="TextWriter"/>.
@@ -788,33 +787,32 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
             if (!string.IsNullOrEmpty(AddressLine))
             {
                 sw.Write(" ");
-
-                Util.SplitLineText(sw, AddressLine, level, isForGedcom7Writer ? int.MaxValue : 60, 3, true);
+                WriteValue(sw, AddressLine, level);
             }
 
             OutputLinesUnder(sw, "ADDR", AddressLine, level + 1);
         }
 
-        OutputPart(sw, level + 1, "ADR1", AddressLine1, MaxPartLength);
-        OutputPart(sw, level + 1, "ADR2", AddressLine2, MaxPartLength);
-        OutputPart(sw, level + 1, "ADR3", AddressLine3, MaxPartLength);
-        OutputPart(sw, level + 1, "CITY", City, MaxPartLength);
-        OutputPart(sw, level + 1, "STAE", State, MaxPartLength);
-        OutputPart(sw, level + 1, "POST", PostCode, MaxPostCodeLength);
-        OutputPart(sw, level + 1, "CTRY", Country, MaxPartLength);
+        OutputPart(sw, level + 1, "ADR1", AddressLine1);
+        OutputPart(sw, level + 1, "ADR2", AddressLine2);
+        OutputPart(sw, level + 1, "ADR3", AddressLine3);
+        OutputPart(sw, level + 1, "CITY", City);
+        OutputPart(sw, level + 1, "STAE", State);
+        OutputPart(sw, level + 1, "POST", PostCode);
+        OutputPart(sw, level + 1, "CTRY", Country);
 
-        OutputPart(sw, level, "PHON", Phone1, MaxPhoneLength);
-        OutputPart(sw, level, "PHON", Phone2, MaxPhoneLength);
-        OutputPart(sw, level, "PHON", Phone3, MaxPhoneLength);
-        OutputPart(sw, level, "FAX", Fax1, MaxPartLength);
-        OutputPart(sw, level, "FAX", Fax2, MaxPartLength);
-        OutputPart(sw, level, "FAX", Fax3, MaxPartLength);
-        OutputPart(sw, level, "EMAIL", Email1, MaxInternetAddressLength);
-        OutputPart(sw, level, "EMAIL", Email2, MaxInternetAddressLength);
-        OutputPart(sw, level, "EMAIL", Email3, MaxInternetAddressLength);
-        OutputPart(sw, level, "WWW", Www1, MaxInternetAddressLength);
-        OutputPart(sw, level, "WWW", Www2, MaxInternetAddressLength);
-        OutputPart(sw, level, "WWW", Www3, MaxInternetAddressLength);
+        OutputPart(sw, level, "PHON", Phone1);
+        OutputPart(sw, level, "PHON", Phone2);
+        OutputPart(sw, level, "PHON", Phone3);
+        OutputPart(sw, level, "FAX", Fax1);
+        OutputPart(sw, level, "FAX", Fax2);
+        OutputPart(sw, level, "FAX", Fax3);
+        OutputPart(sw, level, "EMAIL", Email1);
+        OutputPart(sw, level, "EMAIL", Email2);
+        OutputPart(sw, level, "EMAIL", Email3);
+        OutputPart(sw, level, "WWW", Www1);
+        OutputPart(sw, level, "WWW", Www2);
+        OutputPart(sw, level, "WWW", Www3);
 
         foreach (var contact in furtherContacts ?? [])
         {
@@ -859,39 +857,24 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
         return kept.Lines;
     }
 
-    // Writes one of the address's values, shortened in 5.5.1 to the length it allows, and the lines kept from under it.
-    private void OutputPart(TextWriter sw, int level, string tag, string value, int maxLength)
+    // Writes one of the address's values and the lines kept from under it.
+    private void OutputPart(TextWriter sw, int level, string tag, string value)
     {
         if (string.IsNullOrEmpty(value))
         {
             return;
         }
 
-        var written = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } ? value : Shorten(value, maxLength);
-
-        sw.Write($"{Environment.NewLine}{level} {tag} {Util.LineText(written, level)}");
+        sw.Write($"{Environment.NewLine}{level} {tag} ");
+        WriteValue(sw, value, level);
         OutputLinesUnder(sw, tag, value, level + 1);
     }
 
-    // The start of a value that is at most maxLength characters once written, where an at sign takes two.
-    private static string Shorten(string value, int maxLength)
+    private static void WriteValue(TextWriter sw, string value, int level)
     {
-        var writtenLength = 0;
-        var length = 0;
+        var isForGedcom7Writer = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
 
-        while (length < value.Length)
-        {
-            writtenLength += value[length] == '@' ? 2 : 1;
-
-            if (writtenLength > maxLength)
-            {
-                break;
-            }
-
-            length++;
-        }
-
-        return value[..length];
+        Util.SplitLineText(sw, value, level, isForGedcom7Writer ? int.MaxValue : MaxLineValueLength);
     }
 
     private void OutputLinesUnder(TextWriter sw, string tag, string value, int level)

@@ -32,17 +32,17 @@ public class GedcomSubmissionRecord : GedcomRecord, IEquatable<GedcomSubmissionR
     /// <summary>
     /// The generations of ancestors.
     /// </summary>
-    private int generationsOfAncestors;
+    private int? generationsOfAncestors;
 
     /// <summary>
     /// The generations of decendants.
     /// </summary>
-    private int generationsOfDecendants;
+    private int? generationsOfDecendants;
 
     /// <summary>
     /// The ordinance process flag.
     /// </summary>
-    private bool ordinanceProcessFlag;
+    private bool? ordinanceProcessFlag;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GedcomSubmissionRecord"/> class.
@@ -152,7 +152,7 @@ public class GedcomSubmissionRecord : GedcomRecord, IEquatable<GedcomSubmissionR
     {
         get
         {
-            return generationsOfAncestors;
+            return generationsOfAncestors ?? 0;
         }
 
         set
@@ -175,7 +175,7 @@ public class GedcomSubmissionRecord : GedcomRecord, IEquatable<GedcomSubmissionR
     {
         get
         {
-            return generationsOfDecendants;
+            return generationsOfDecendants ?? 0;
         }
 
         set
@@ -198,7 +198,7 @@ public class GedcomSubmissionRecord : GedcomRecord, IEquatable<GedcomSubmissionR
     {
         get
         {
-            return ordinanceProcessFlag;
+            return ordinanceProcessFlag ?? false;
         }
 
         set
@@ -272,5 +272,36 @@ public class GedcomSubmissionRecord : GedcomRecord, IEquatable<GedcomSubmissionR
         return IsEquivalentTo(other);
     }
 
-    // TODO: add output method
+    /// <inheritdoc/>
+    public override void Output(TextWriter sw)
+    {
+        sw.Write($"{Environment.NewLine}{Level} @{XRefID}@ {GedcomTag}");
+
+        if (!string.IsNullOrEmpty(Submitter))
+        {
+            sw.Write($"{Environment.NewLine}{Level + 1} SUBM @{Submitter}@");
+        }
+
+        OutputLine(sw, "FAMF", FamilyFile);
+        OutputLine(sw, "TEMP", TempleCode);
+
+        // 0 and no are written when they were read or set, so that they don't look like values that were never given.
+        OutputLine(sw, "ANCE", generationsOfAncestors?.ToString(CultureInfo.InvariantCulture));
+        OutputLine(sw, "DESC", generationsOfDecendants?.ToString(CultureInfo.InvariantCulture));
+
+        if (ordinanceProcessFlag != null)
+        {
+            OutputLine(sw, "ORDI", OrdinanceProcessFlag ? "yes" : "no");
+        }
+
+        OutputStandard(sw);
+    }
+
+    private void OutputLine(TextWriter sw, string tag, string value)
+    {
+        if (!string.IsNullOrEmpty(value))
+        {
+            sw.Write($"{Environment.NewLine}{Level + 1} {tag} {Util.LineText(value, Level + 1)}");
+        }
+    }
 }
