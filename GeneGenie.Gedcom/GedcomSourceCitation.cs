@@ -201,7 +201,8 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
 
         set
         {
-            if (value != date)
+            // By reference, as a date just made has no content yet and equals any other without one.
+            if (!ReferenceEquals(value, date))
             {
                 date = value;
                 Changed();
@@ -390,7 +391,7 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
             }
         }
 
-        if (Date != null || !string.IsNullOrEmpty(Text) || FurtherTexts.Count > 0 || WebAddresses.Count > 0)
+        if (Date != null || !string.IsNullOrEmpty(Text) || FurtherTexts.Count > 0 || WebAddresses.Count > 0 || KeptLinesUnder("DATA", null)?.Count > 0)
         {
             if (levelPlusOne == null)
             {
@@ -434,6 +435,8 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
 
                 Util.SplitLineText(sw, webAddress, Level + 2, 248);
             }
+
+            OutputGedcom7LinesUnder(sw, "DATA", null, Level + 2);
         }
 
         if (Certainty != GedcomCertainty.Unknown)
@@ -451,6 +454,8 @@ public class GedcomSourceCitation : GedcomRecord, IEquatable<GedcomSourceCitatio
 
         // A 7.0 QUAY with an extension value, such as QUAY _HIGH, while Certainty is still unknown.
         OutputGedcom7LinesUnder(sw, ExtensionValueName("QUAY"), Certainty, Level + 1);
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>

@@ -45,4 +45,22 @@ public sealed class Gedcom7RecordedEventTest : IDisposable
 
         Assert.Equal(["1 DATA", "2 EVEN DEAT", "3 _CREATOR @U2@"], Gedcom7Output.Structure(lines, "1 DATA"));
     }
+
+    /// <summary>
+    /// MacFamilyTree's MRCI, a civil marriage, is a MARR in 7.0, also in the events a source recorded or is cited for. The
+    /// list keeps its other events and the lines under it.
+    /// </summary>
+    /// <param name="recordLines">The record, lines separated by a bar.</param>
+    /// <param name="expected">The structure in the 7.0 file, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("0 @S1@ SOUR|1 DATA|2 EVEN MARR, MRCI, BIRT|3 DATE FROM 1900 TO 1901|3 PLAC Rome", "2 EVEN MARR, BIRT|3 DATE FROM 1900 TO 1901|3 PLAC Rome")]
+    [InlineData("0 @I1@ INDI|1 SOUR @S1@|2 EVEN MRCI|3 ROLE HUSB|0 @S1@ SOUR", "2 EVEN MARR|3 ROLE HUSB")]
+    public void Civil_marriage_among_the_events_becomes_a_marriage(string recordLines, string expected)
+    {
+        var expectedLines = expected.Split('|');
+
+        var written = Gedcom7Output.FromGedcom551(files, recordLines.Split('|'));
+
+        Assert.Equal(expectedLines, Gedcom7Output.Structure(written, expectedLines[0]));
+    }
 }

@@ -24,6 +24,7 @@ public class GedcomXRefTest
         GedcomRecordWriter.OutputGedcom(originalReader.Database, rewrittenPath);
 
         var rewrittenReader = GedcomRecordReader.CreateReader(rewrittenPath, false);
+        SavingDetails.Copy(originalReader.Database.Header, rewrittenReader.Database.Header);
 
         Assert.Equal(originalReader.Database, rewrittenReader.Database);
         Assert.Equal(originalReader.Database.Header, rewrittenReader.Database.Header);

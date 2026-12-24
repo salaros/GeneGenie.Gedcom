@@ -212,6 +212,7 @@ public class GedcomRepositoryCitation : GedcomRecord, IEquatable<GedcomRepositor
             string levelPlusTwo = null;
 
             int i = 0;
+            int otherIndex = 0;
             foreach (string callNumber in CallNumbers)
             {
                 sw.Write(Environment.NewLine);
@@ -221,7 +222,6 @@ public class GedcomRepositoryCitation : GedcomRecord, IEquatable<GedcomRepositor
                 sw.Write(line);
 
                 SourceMediaType mediaType = MediaTypes[i];
-                int otherIndex = 0;
                 var medium = mediaType switch
                 {
                     SourceMediaType.None => null,
@@ -241,7 +241,7 @@ public class GedcomRepositoryCitation : GedcomRecord, IEquatable<GedcomRepositor
                     sw.Write(Environment.NewLine);
                     sw.Write(levelPlusTwo);
                     sw.Write(" MEDI ");
-                    sw.Write(medium);
+                    sw.Write(Util.LineText(medium, Level + 2));
 
                     // The reader names the lines under each call number's MEDI by the call number, so they stay with it
                     // when call numbers are added or removed.
@@ -251,6 +251,8 @@ public class GedcomRepositoryCitation : GedcomRecord, IEquatable<GedcomRepositor
                 i++;
             }
         }
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>

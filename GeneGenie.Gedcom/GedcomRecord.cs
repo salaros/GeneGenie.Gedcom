@@ -144,9 +144,22 @@ public abstract class GedcomRecord
     /// back when the file is saved, and tags added here in code are written too (issue #166).
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// Tags without an underscore that the reader doesn't read where they are, such as MacFamilyTree's DEED
+    /// on a person or a DATE directly under a source, are listed here too (issue #188). They aren't valid
+    /// GEDCOM, so the reader also reports them as <see cref="GedcomReaderWarningCode.UnknownTagKept"/>. A lone
+    /// CONT or CONC line isn't kept, because it would be written back away from the line it continues.
+    /// </para>
+    /// <para>
+    /// A line the library does read is listed here as well when the record has no place for it as it is, such as a
+    /// person's second SEX or a family's HUSB with a name in place of a pointer. It is written after the lines the
+    /// library has properties for.
+    /// </para>
+    /// <para>
     /// Custom tags the library reads itself, such as _UID on a person, aren't listed here. Nor are custom
-    /// tags in the header or in a change date, or below a line that isn't a record of its own, such as one
-    /// under a citation's DATA.
+    /// tags in a change date, or below a line that isn't a record of its own, such as one under a citation's
+    /// DATA.
+    /// </para>
     /// </remarks>
     public List<GedcomCustomTag> CustomTags
     {
@@ -174,6 +187,14 @@ public abstract class GedcomRecord
     /// record's own line.
     /// </summary>
     private protected virtual int NoteLevel => Level + 1;
+
+    /// <summary>
+    /// Gives a citation the level its lines are written at, where that isn't the one it was read at.
+    /// </summary>
+    /// <param name="citation">The citation.</param>
+    private protected virtual void MoveToNoteLevel(GedcomSourceCitation citation)
+    {
+    }
 
     /// <summary>
     /// Gets or sets the x reference identifier.
@@ -248,6 +269,9 @@ public abstract class GedcomRecord
 
         set
         {
+            // A number set in code is one in the program that saves the file.
+            RecordNumberSystemId = null;
+
             if (value != automatedRecordId)
             {
                 automatedRecordId = value;
@@ -255,6 +279,12 @@ public abstract class GedcomRecord
             }
         }
     }
+
+    /// <summary>
+    /// Gets or sets the id of the program whose number <see cref="AutomatedRecordId"/> is. For a record that was read it
+    /// is the one that made the file, or empty when the file doesn't say. It is null for a number set in code.
+    /// </summary>
+    internal string RecordNumberSystemId { get; set; }
 
     /// <summary>
     /// Gets or sets when this record was last changed, or when a note written in place or a citation under it was, if
@@ -754,7 +784,9 @@ public abstract class GedcomRecord
     {
         string levelPlusOne = null;
 
-        if (ChangeDate != null)
+        var latestChangeDate = ChangeDate;
+
+        if (latestChangeDate != null)
         {
             if (levelPlusOne == null)
             {
@@ -765,34 +797,43 @@ public abstract class GedcomRecord
             sw.Write(levelPlusOne);
             sw.Write(" CHAN ");
 
-            ChangeDate.Output(sw);
+            latestChangeDate.Output(sw);
 
             // Extension structures kept from under CHAN, beside its DATE.
-            ChangeDate.OutputGedcom7LinesUnder(sw, "CHAN", null, Level + 2);
+            latestChangeDate.OutputGedcom7LinesUnder(sw, "CHAN", null, Level + 2);
+
+            // The date may be a later one, of a note written in place for example, but the record's own CHAN keeps its notes.
+            if (!ReferenceEquals(latestChangeDate, changeDate))
+            {
+                changeDate.Level = latestChangeDate.Level;
+                changeDate.OutputStandard(sw);
+                changeDate.OutputGedcom7LinesUnder(sw, "CHAN", null, Level + 2);
+            }
         }
 
         if (notes != null)
         {
             foreach (var (position, noteID) in Notes.Index())
             {
-                OutputVoidPointersAt(sw, "NOTE", position, Level + 1);
+                OutputVoidPointersAt(sw, "NOTE", position, NoteLevel);
                 sw.Write(Environment.NewLine);
                 sw.Write("{0} NOTE @{1}@", NoteLevel, noteID);
             }
         }
 
-        OutputVoidPointersAfter(sw, "NOTE", notes?.Count ?? 0, Level + 1);
+        OutputVoidPointersAfter(sw, "NOTE", notes?.Count ?? 0, NoteLevel);
 
         if (sources != null)
         {
             foreach (var (position, citation) in Sources.Index())
             {
-                OutputVoidPointersAt(sw, "SOUR", position, Level + 1);
+                OutputVoidPointersAt(sw, "SOUR", position, NoteLevel);
+                MoveToNoteLevel(citation);
                 citation.Output(sw);
             }
         }
 
-        OutputVoidPointersAfter(sw, "SOUR", sources?.Count ?? 0, Level + 1);
+        OutputVoidPointersAfter(sw, "SOUR", sources?.Count ?? 0, NoteLevel);
 
         if (multimedia != null)
         {
@@ -853,11 +894,20 @@ public abstract class GedcomRecord
                 levelPlusOne = (Level + 1).ToString();
             }
 
+            // 7.0 has no RIN. A number from a file that was read is written as 7.0 has it here, where the program that gave
+            // it is known, and the migration does the same with one from the program that saves.
+            var isMigrated = RecordNumberSystemId != null && !string.IsNullOrWhiteSpace(AutomatedRecordId) && sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
-            sw.Write(" RIN ");
-            var line = Util.LineText(AutomatedRecordId, Level + 1);
-            sw.Write(line);
+            sw.Write(isMigrated ? " EXID " : " RIN ");
+            sw.Write(Util.LineText(AutomatedRecordId, Level + 1));
+
+            if (isMigrated)
+            {
+                sw.Write(Environment.NewLine);
+                sw.Write($"{Level + 2} TYPE {Util.LineText(Parser.Gedcom7Migration.RecordNumberType(RecordNumberSystemId), Level + 2)}");
+            }
         }
 
         // GEDCOM 5.5.1 has no UID tag, so unique ids are written to it as _UID, which most programs read.
@@ -887,7 +937,21 @@ public abstract class GedcomRecord
             return;
         }
 
-        foreach (var customTag in customTags.Where(customTag => customTag.SameTagPosition == null))
+        foreach (var customTag in customTags.Where(customTag => customTag.SameTagPosition == null && !customTag.IsWrittenLast && IsStillBesideValue(customTag)))
+        {
+            customTag.Output(sw, level);
+        }
+    }
+
+    /// <summary>
+    /// Writes the lines the record has no place for although it knows their tags (<see cref="GedcomCustomTag.IsWrittenLast"/>).
+    /// Each kind of record calls it once all its own lines are written.
+    /// </summary>
+    /// <param name="sw">The writer to output to.</param>
+    /// <param name="level">The level to write the lines at.</param>
+    internal void OutputLinesWrittenLast(TextWriter sw, int level)
+    {
+        foreach (var customTag in customTags?.Where(customTag => customTag.IsWrittenLast && IsStillBesideValue(customTag)) ?? [])
         {
             customTag.Output(sw, level);
         }
@@ -966,6 +1030,35 @@ public abstract class GedcomRecord
     }
 
     /// <summary>
+    /// Keeps the lines under a value with it when a CONT or CONC line after them adds to the value.
+    /// </summary>
+    /// <param name="name">Names the value, as for <see cref="Gedcom7LinesUnder"/>.</param>
+    /// <param name="value">The value as read so far.</param>
+    internal void MoveLinesUnder(string name, object value)
+    {
+        if (gedcom7LinesUnderValues?.TryGetValue(name, out var kept) == true)
+        {
+            gedcom7LinesUnderValues[name] = (value, kept.Lines);
+        }
+    }
+
+    /// <summary>
+    /// Names, for <see cref="Gedcom7LinesUnder"/>, one of several values with the same tag, such as a family's children, by
+    /// the value, so its lines stay with it when others are removed. A value that is there twice has a name for each.
+    /// </summary>
+    /// <param name="tag">The values' tag, such as CHIL.</param>
+    /// <param name="values">The values, such as the children's ids.</param>
+    /// <param name="position">The value's position among them.</param>
+    /// <returns>The name.</returns>
+    internal static string RepeatedValueName(string tag, IReadOnlyList<string> values, int position)
+    {
+        var value = values[position];
+        var earlierCount = values.Take(position).Count(earlier => earlier == value);
+
+        return earlierCount == 0 ? $"{tag} {value}" : $"{tag} {value} {earlierCount + 1}";
+    }
+
+    /// <summary>
     /// Names, for <see cref="Gedcom7LinesUnder"/>, a GEDCOM 7.0 enumeration line whose value is an extension tag, such
     /// as <c>SEX _Q</c>, which 7.0 allows in every enumeration but the record's property has no value for. The whole
     /// line is kept with the property's value as read, so it is written in place of the property only while the
@@ -1024,6 +1117,15 @@ public abstract class GedcomRecord
         }
     }
 
+    // Whether the value a kept line was read beside, such as the husband beside HUSB @VOID@, is the one the record still holds.
+    private bool IsStillBesideValue(GedcomCustomTag customTag)
+    {
+        // A second husband is another person, who stays when the first is changed.
+        var isAnotherPartner = this is GedcomFamilyRecord && GedcomFamilyRecord.IsPartnerLine(customTag) && !Equals(customTag.Value, customTag.ValueReadBeside);
+
+        return !customTag.IsReadBesideValue || isAnotherPartner || Equals(Parser.GedcomLineRules.ValueOf(this, customTag.Tag), customTag.ValueReadBeside);
+    }
+
     // Writes the custom tags with a tag whose position among the record's values with that tag passes the test.
     private void OutputVoidPointers(TextWriter sw, string tag, int level, Func<int, bool> isAtPosition)
     {
@@ -1033,7 +1135,7 @@ public abstract class GedcomRecord
         }
 
         var voidPointers = customTags.Where(customTag => customTag.Tag == tag
-            && customTag.SameTagPosition is int position && isAtPosition(position));
+            && customTag.SameTagPosition is int position && isAtPosition(position) && IsStillBesideValue(customTag));
 
         foreach (var customTag in voidPointers)
         {

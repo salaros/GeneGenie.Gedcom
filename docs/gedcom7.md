@@ -21,11 +21,12 @@ open.
 
 ## Writing 7.0
 
-`Gedcom7RecordWriter.OutputGedcom` doesn't write the model directly. It renders 5.5.1 first and
+`Gedcom7RecordWriter.WriteGedcom` doesn't write the model directly. It renders 5.5.1 first and
 migrates the lines:
 
 ```text
-Gedcom7RecordWriter.OutputGedcom
+Gedcom7RecordWriter.WriteGedcom
+  GedcomHeader.ForSaving                        the header with the time of saving and the saving program
   GedcomRecordWriter.OutputGedcomForMigration   5.5.1 text, GedcomStreamWriter.IsForGedcom7Writer set,
                                                 so 7.0-only lines are written and derived name pieces aren't
   Gedcom551Lines.Parse                          text -> Gedcom7Node trees
@@ -41,6 +42,8 @@ Gedcom7RecordWriter.OutputGedcom
   Gedcom7Xrefs.VoidMissing / MakeValid          @VOID@ for missing targets, ids 7.0 allows
   Gedcom7LineWriter                             the 7.0 file: BOM, HEAD.GEDC.VERS 7.0, SCHMA, records
 ```
+
+Both writers get the saving program from `GedcomFileWriter`, their base class.
 
 To change how a 5.5.1 structure comes out in 7.0, change the migration step, not the 5.5.1 writer;
 the 5.5.1 writer only decides what reaches the migration.

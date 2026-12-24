@@ -81,20 +81,20 @@ public sealed class Gedcom7NameTest : IDisposable
     /// GEDCOM 7.0 needs a LANG under a name translation, but the migration guide maps only its five 5.5.1 types. A
     /// variation with a user-defined type or none gets the BCP 47 undetermined language: und-Latn for ROMN, since a
     /// romanised name is in Latin script (as the guide's own pinyin mapping, und-Latn-pinyin, says), and plain und for
-    /// FONE, whose script 5.5.1 doesn't say.
+    /// FONE, whose script 5.5.1 doesn't say. The type is kept in an extension structure, as LANG can't say it.
     /// </summary>
     /// <param name="variation">The 5.5.1 lines of the variation, separated by |.</param>
-    /// <param name="language">The LANG line expected under the TRAN.</param>
+    /// <param name="expected">The lines expected under the TRAN, separated by |.</param>
     [Theory]
-    [InlineData("2 ROMN Jon /Smit/|3 TYPE ala-lc", "3 LANG und-Latn")]
-    [InlineData("2 FONE Jon /Smit/|3 TYPE ipa", "3 LANG und")]
+    [InlineData("2 ROMN Jon /Smit/|3 TYPE ala-lc", "3 LANG und-Latn|3 _TYPE ala-lc")]
+    [InlineData("2 FONE Jon /Smit/|3 TYPE ipa", "3 LANG und|3 _TYPE ipa")]
     [InlineData("2 ROMN Jon /Smit/", "3 LANG und-Latn")]
     [InlineData("2 FONE Jon /Smit/", "3 LANG und")]
-    public void Variation_without_a_mapped_type_is_written_with_an_undetermined_language(string variation, string language)
+    public void Variation_without_a_mapped_type_is_written_with_an_undetermined_language(string variation, string expected)
     {
         var lines = Gedcom7Output.FromGedcom551(files, ["0 @I1@ INDI", "1 NAME John /Smith/", .. variation.Split('|')]);
 
-        Assert.Equal(["1 NAME John /Smith/", "2 TRAN Jon /Smit/", language], Gedcom7Output.Structure(lines, "1 NAME John /Smith/"));
+        Assert.Equal(["1 NAME John /Smith/", "2 TRAN Jon /Smit/", .. expected.Split('|')], Gedcom7Output.Structure(lines, "1 NAME John /Smith/"));
     }
 
     /// <summary>

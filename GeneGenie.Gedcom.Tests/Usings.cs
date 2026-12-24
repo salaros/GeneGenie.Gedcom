@@ -6,9 +6,11 @@
 global using System.Globalization;
 global using System.Text;
 global using System.Text.RegularExpressions;
+global using System.Text.Unicode;
 global using GeneGenie.Gedcom.Enums;
 global using GeneGenie.Gedcom.Helpers;
 global using GeneGenie.Gedcom.Parser;
+global using GeneGenie.Gedcom.Tests;
 global using GeneGenie.Gedcom.Tests.DataHelperExtensions;
 global using GeneGenie.Gedcom.Tests.Gedcom7SpecTests;
 global using GeneGenie.Gedcom.Tests.Gedcom7Writer;

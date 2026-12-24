@@ -38,6 +38,7 @@ public class GedcomRecordWriterTest
         var rewrittenReader = GedcomRecordReader.CreateReader(rewrittenPath);
 
         AttachFileContentsToTest(sourceFile, rewrittenPath);
+        SavingDetails.Copy(originalReader.Database.Header, rewrittenReader.Database.Header);
         Assert.Equal(originalReader.Database, rewrittenReader.Database);
     }
 
@@ -55,6 +56,7 @@ public class GedcomRecordWriterTest
         var rewrittenReader = GedcomRecordReader.CreateReader(rewrittenPath);
 
         AttachFileContentsToTest(sourceFile, rewrittenPath);
+        SavingDetails.Copy(originalReader.Database.Header, rewrittenReader.Database.Header);
         Assert.Equal(originalReader.Database.Header, rewrittenReader.Database.Header);
     }
 

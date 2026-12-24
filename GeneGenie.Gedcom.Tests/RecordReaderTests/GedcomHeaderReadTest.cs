@@ -64,19 +64,6 @@ public sealed class GedcomHeaderReadTest : IDisposable
         Assert.Equal("15:43:20", time);
     }
 
-    /// <summary>
-    /// The 5.5.1 writer writes the header's date as read, so it writes the time read with it too.
-    /// </summary>
-    [Fact]
-    public void Header_date_time_is_written_back()
-    {
-        var database = ReadHeader("1 DATE 10 JUN 2022", "2 TIME 15:43:20");
-
-        var lines = Gedcom7SpecTests.Gedcom7Files.WriteGedcom551(files, database);
-
-        Assert.Equal(["1 DATE 10 JUN 2022", "2 TIME 15:43:20"], Gedcom7Output.Structure(lines, "1 DATE 10 JUN 2022"));
-    }
-
     private GedcomDatabase ReadHeader(params string[] headerLines)
     {
         string[] file =

@@ -115,12 +115,25 @@ public sealed class Gedcom7ContinuedTextTest : IDisposable
     }
 
     /// <summary>
+    /// The version of the program that made the file is read whole too, though a file saved again names the program that
+    /// saves it.
+    /// </summary>
+    [Fact]
+    public void Program_version_over_two_lines_is_read_whole()
+    {
+        var path = files.Write(Gedcom7Files.WithHeader(["1 SOUR ABC", "2 VERS 1", "3 CONT 2"], []));
+
+        var reader = GedcomRecordReader.CreateReader(path);
+
+        Assert.Equal($"1{Environment.NewLine}2", reader.Database.Header.ApplicationVersion);
+    }
+
+    /// <summary>
     /// The header's text over two lines is written back too.
     /// </summary>
     /// <param name="headerLines">The header's lines, separated by a bar.</param>
     [Theory]
-    [InlineData("1 SOUR ABC|2 VERS 1|3 CONT 2")]
-    [InlineData("1 SOUR ABC|2 DATA Database|3 CONT two|3 COPR Copyright|4 CONT two")]
+    [InlineData("1 SOUR GeneGenie.Gedcom|2 DATA Database|3 CONT two|3 COPR Copyright|4 CONT two")]
     [InlineData("1 COPR Copyright|2 CONT two")]
     public void Header_text_over_two_lines_is_written_back(string headerLines)
     {
@@ -295,7 +308,11 @@ public sealed class Gedcom7ContinuedTextTest : IDisposable
             "AFN" => () => person.AncestralFileNumber = text,
             "RIN" => () => person.AutomatedRecordId = text,
             "COPR" => () => database.Header.SourceCopyright = text,
-            _ => () => database.Header.ApplicationVersion = text,
+            _ => () =>
+            {
+                database.Header.ApplicationSystemId = "ABC";
+                database.Header.ApplicationVersion = text;
+            },
         };
         set();
 
@@ -380,7 +397,6 @@ public sealed class Gedcom7ContinuedTextTest : IDisposable
     [Theory]
     [InlineData('\u2028')]
     [InlineData('\u2029')]
-    [InlineData('\u0085')]
     public void Unicode_line_break_is_written_back_as_text(char lineBreak)
     {
         var note = $"1 NOTE one{lineBreak}2 TYPE two";

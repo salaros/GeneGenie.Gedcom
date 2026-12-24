@@ -416,6 +416,8 @@ public class GedcomPlace : GedcomRecord, IEquatable<GedcomPlace>, IComparable<Ge
             sw.Write(LocationId);
             sw.Write("@");
         }
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>

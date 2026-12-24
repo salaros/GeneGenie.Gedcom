@@ -221,4 +221,19 @@ public sealed class Gedcom7MultimediaTest : IDisposable
 
         Assert.Equal(["1 FILE scan", "2 FORM image/jpeg", "3 MEDI PHOTO"], Gedcom7Output.Structure(lines, "1 FILE scan"));
     }
+
+    /// <summary>
+    /// A multimedia object written in place becomes a record, so a source citation under it, and what is under that,
+    /// moves up with it.
+    /// </summary>
+    /// <param name="lines">The object where it is written in place, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("1 OBJE|2 FILE a.jpg|3 FORM jpg|2 SOUR @S1@|3 PAGE 3|3 DATA|4 DATE 1 JAN 2000|4 TEXT t")]
+    [InlineData("1 BIRT|2 OBJE|3 FILE a.jpg|4 FORM jpg|3 SOUR @S1@|4 PAGE 3|4 DATA|5 DATE 1 JAN 2000|5 TEXT t")]
+    public void Source_citation_of_media_written_in_place_moves_with_it(string lines)
+    {
+        var written = Gedcom7Output.FromGedcom551(files, ["0 @I1@ INDI", .. lines.Split('|'), "0 @S1@ SOUR", "1 TITL Album"]);
+
+        Assert.Equal(["1 SOUR @S1@", "2 PAGE 3", "2 DATA", "3 DATE 1 JAN 2000", "3 TEXT t"], Gedcom7Output.Structure(written, "1 SOUR @S1@"));
+    }
 }

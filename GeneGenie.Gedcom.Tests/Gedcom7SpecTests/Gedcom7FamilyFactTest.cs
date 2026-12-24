@@ -66,8 +66,8 @@ public sealed class Gedcom7FamilyFactTest : IDisposable
     }
 
     /// <summary>
-    /// A family FACT is read only from a file whose header says 7.0. A 5.5.1 file that uses it is read as before:
-    /// the FACT is reported as a tag the reader doesn't know there.
+    /// A family FACT is read only from a file whose header says 7.0. A 5.5.1 file that uses it keeps it as
+    /// a tag the reader doesn't know there, and reports it.
     /// </summary>
     [Fact]
     public void Family_fact_in_a_gedcom551_file_is_still_reported()
@@ -76,7 +76,7 @@ public sealed class Gedcom7FamilyFactTest : IDisposable
 
         var reader = GedcomRecordReader.CreateReader(path);
 
-        Assert.Contains(reader.Warnings, warning => warning.Code == GedcomReaderWarningCode.UnknownTag);
+        Assert.Contains(reader.Warnings, warning => warning.Code == GedcomReaderWarningCode.UnknownTagKept);
     }
 
     private GedcomDatabase Read(string lines)

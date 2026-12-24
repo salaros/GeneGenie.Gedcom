@@ -259,6 +259,8 @@ public class GedcomRepositoryRecord : GedcomRecord, IComparable, IComparable<Ged
         {
             Address.Output(sw, Level + 1);
         }
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>

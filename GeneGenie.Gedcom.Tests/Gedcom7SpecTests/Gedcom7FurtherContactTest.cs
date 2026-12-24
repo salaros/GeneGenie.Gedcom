@@ -60,13 +60,15 @@ public sealed class Gedcom7FurtherContactTest : IDisposable
     }
 
     /// <summary>
-    /// A 7.0 file read and written again keeps the fourth phone number of the header's corporation.
+    /// A program that saves a file of its own again, and so names itself and its corporation on the header, keeps the
+    /// corporation's fourth phone number.
     /// </summary>
     [Fact]
     public void Fourth_phone_of_the_header_corporation_is_written_back_to_gedcom7()
     {
         string[] headerLines = ["1 SOUR Product", "2 CORP Maker", "3 PHON +1", "3 PHON +2", "3 PHON +3", "3 PHON +4"];
         var database = GedcomRecordReader.CreateReader(files.Write(Gedcom7Files.WithHeader(headerLines, [])), replaceXRefs: false).Database;
+        (database.Header.ApplicationSystemId, database.Header.Corporation) = ("Product", "Maker");
 
         var written = Gedcom7Output.FromDatabase(files, database);
 

@@ -291,7 +291,7 @@ public class GedcomParser
                     // if we have some hacks active)
                     if (Level != -1 && State == GedcomState.Level)
                     {
-                        if (IsDelim(data[i]))
+                        if (i < len && IsDelim(data[i]))
                         {
                             i++;
                             if (IgnoreInvalidDelim)
@@ -303,7 +303,7 @@ public class GedcomParser
 
                                 State = GedcomState.XrefID;
                             }
-                            else if (IsDelim(data[i]))
+                            else if (i < len && IsDelim(data[i]))
                             {
                                 ErrorState = GedcomErrorState.InvalidDelim;
                             }
@@ -346,7 +346,7 @@ public class GedcomParser
 
                             i = temp + 1;
 
-                            if (IsDelim(data[i]))
+                            if (i < len && IsDelim(data[i]))
                             {
                                 i++;
                                 if (IgnoreInvalidDelim)
@@ -358,7 +358,7 @@ public class GedcomParser
 
                                     State = GedcomState.Tag;
                                 }
-                                else if (IsDelim(data[i]))
+                                else if (i < len && IsDelim(data[i]))
                                 {
                                     ErrorState = GedcomErrorState.InvalidDelim;
                                 }
@@ -435,8 +435,9 @@ public class GedcomParser
                     break;
 
                 case GedcomState.LineValue:
-                    // a value that starts with @@ is text with its leading at sign escaped, not a pointer
-                    if (IsPointer(data, temp) && data[temp + 1] != '@')
+                    // a value that starts with @@ is text with its leading at sign escaped, not a pointer, and a CONT or
+                    // CONC only ever has text
+                    if (IsPointer(data, temp) && data[temp + 1] != '@' && Tag is not ("CONT" or "CONC"))
                     {
                         // bypass first @
                         i++;
@@ -538,6 +539,11 @@ public class GedcomParser
 
                                 i = temp;
                             }
+                            else if (temp < len && !IsTerminator(data[temp]))
+                            {
+                                // A character that no value may have, such as a control character.
+                                ErrorState = GedcomErrorState.LineValueInvalid;
+                            }
 
                             // TODO: no line value, but have hit the terminator
                             // what should this be allowed for?
@@ -590,6 +596,13 @@ public class GedcomParser
                 ParserError?.Invoke(this, EventArgs.Empty);
                 break;
             }
+        }
+
+        // The line ended after its level or id.
+        if (ErrorState == GedcomErrorState.NoError && State is GedcomState.XrefID or GedcomState.Tag)
+        {
+            ErrorState = GedcomErrorState.TagExpected;
+            ParserError?.Invoke(this, EventArgs.Empty);
         }
 
         // reset parse status for more input

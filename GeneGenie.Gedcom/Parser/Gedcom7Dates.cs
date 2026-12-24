@@ -253,6 +253,12 @@ internal static partial class Gedcom7Dates
             rest = rest[..^1];
         }
 
+        // Only the Gregorian and Julian calendars have years before the common era.
+        if (epoch == "BCE" && calendar is "FRENCH_R" or "HEBREW" && !isReadFromGedcom7)
+        {
+            return null;
+        }
+
         const int MostParts = 3;
 
         if (rest.Count is 0 or > MostParts || !IsInteger(rest[^1]) || (rest.Count == MostParts && !IsInteger(rest[0])))

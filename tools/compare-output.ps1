@@ -11,8 +11,9 @@ cannot build the converter (one older than the 7.0 writer, say) stops the script
 
 The outputs stay in -OutDir: base/ and head/ hold each file as written (*.ged) and the reader's
 warnings (*.warnings.txt). The records between HEAD and TRLR are sorted, because both writers write
-them in the database's hash-table order, which changes from one run to the next. Nothing else in a
-file changes: its bytes, BOM and line endings stay as written. See every changed line with:
+them in the database's hash-table order, which changes from one run to the next, and the header's DATE
+and TIME are taken out, because they say when the file was written. Nothing else in a file changes: its
+bytes, BOM and line endings stay as written. See every changed line with:
   git -c core.autocrlf=false diff --no-index <OutDir>/base <OutDir>/head
 
 .EXAMPLE
@@ -70,20 +71,22 @@ function Build-Side([string] $ref, [string] $label) {
     return @{ Tree = $tree; Dll = Join-Path $bin 'GeneGenie.Gedcom.Convert.dll' }
 }
 
-# Rewrites a written file with the records between its first and last (HEAD and TRLR) in ordinal order. The
+# Rewrites a written file without its header's DATE and the TIME under it, which are those of writing it, and
+# with the records between its first and last (HEAD and TRLR) in ordinal order. The
 # bytes are read and written as Latin-1, which maps each byte to one character, so the encoding, BOM, line
 # endings and every record's own bytes come through unchanged.
-function Sort-Records([string] $path) {
+function Set-Comparable([string] $path) {
     $latin1 = [Text.Encoding]::Latin1
     # The split's first part is empty, or the BOM and HEAD when a BOM keeps HEAD's line from starting with 0.
     $parts = [Text.RegularExpressions.Regex]::Split($latin1.GetString([IO.File]::ReadAllBytes($path)), '(?m)^(?=0 )')
     $records = @($parts | Where-Object { $_ -ne '' })
 
-    if ($records.Count -lt 4) { return }
+    if ($records.Count -lt 2) { return }
 
-    [string[]] $middle = $records[1..($records.Count - 2)]
+    [string[]] $middle = @($records | Select-Object -Skip 1 | Select-Object -SkipLast 1)
     [Array]::Sort($middle, [StringComparer]::Ordinal)
-    $text = $records[0] + ($middle -join '') + $records[-1]
+    $header = $records[0] -replace '(?m)^1 DATE [^\n]*\n(?:[2-9] [^\n]*\n)*', ''
+    $text = $header + ($middle -join '') + $records[-1]
     [IO.File]::WriteAllBytes($path, $latin1.GetBytes($text))
 }
 
@@ -96,7 +99,7 @@ function Write-Side([hashtable] $side, [string] $label) {
             New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
             dotnet $side.Dll $file --to $To --out $out 2> "$out.warnings.txt"
 
-            if (Test-Path $out) { Sort-Records $out }
+            if (Test-Path $out) { Set-Comparable $out }
         }
     }
     finally {

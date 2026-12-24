@@ -61,6 +61,16 @@ internal static class Gedcom7RequiredStructures
         if (node.Tag == "FILE")
         {
             AddFormat(node);
+            node.Children.FindAll(child => child.Tag == "TRAN").ForEach(AddFormat);
+        }
+
+        // NAME-TRAN and PLAC-TRAN LANG {1:1}. The language isn't known.
+        if (node.Tag is "NAME" or "PLAC")
+        {
+            foreach (var translation in node.Children.Where(child => child.Tag == "TRAN" && !Has(child, "LANG")))
+            {
+                translation.Children.Insert(0, new Gedcom7Node("LANG", Gedcom7Language.Undetermined));
+            }
         }
 
         if (node.Tag == "PLAC")
@@ -71,12 +81,6 @@ internal static class Gedcom7RequiredStructures
         if (Ordinances.Contains(node.Tag))
         {
             DateStatuses(node, isReadFromGedcom7);
-        }
-
-        // SLGC FAMC {1:1}. Which family the child was sealed to isn't known, so it is the pointer to nothing.
-        if (node.Tag == "SLGC" && !Has(node, "FAMC"))
-        {
-            node.Children.Add(new Gedcom7Node("FAMC", $"@{GedcomParser.VoidXref}@") { HoldsPointer = true });
         }
     }
 
@@ -121,7 +125,7 @@ internal static class Gedcom7RequiredStructures
     }
 
     // MAP LATI {1:1} and LONG {1:1}. A coordinate can't be made up, so a map without both is replaced by a NOTE under the
-    // place that gives what it has.
+    // place that gives what it has. Gedcom7Grammar makes one with neither an extension structure.
     private static void ReplaceMapsWithoutCoordinates(Gedcom7Node place)
     {
         for (var i = 0; i < place.Children.Count; i++)
@@ -150,7 +154,7 @@ internal static class Gedcom7RequiredStructures
                 _ => $"Latitude: {latitude.Payload}, longitude: {longitude.Payload}",
             };
 
-            place.Children[i] = map.ToNote(text);
+            place.Children[i] = map.ToNote(text, "LATI", "LONG");
         }
     }
 
@@ -159,7 +163,7 @@ internal static class Gedcom7RequiredStructures
     private static void DateStatuses(Gedcom7Node ordinance, bool isReadFromGedcom7)
     {
         var date = ordinance.Children.Find(child => child.Tag == "DATE");
-        var isDateExact = Gedcom7Migration.HasExactDate(ordinance, isReadFromGedcom7);
+        var exactDate = Gedcom7Migration.ExactDate(ordinance, isReadFromGedcom7);
 
         for (var i = 0; i < ordinance.Children.Count; i++)
         {
@@ -174,14 +178,14 @@ internal static class Gedcom7RequiredStructures
 
             if (ownDate != null)
             {
-                if (!Gedcom7Migration.HasExactDate(status, isReadFromGedcom7))
+                if (Gedcom7Migration.ExactDate(status, isReadFromGedcom7) == null)
                 {
                     ordinance.Children[i] = StatusNote(status, ownDate);
                 }
             }
-            else if (isDateExact)
+            else if (exactDate != null)
             {
-                var statusDate = new Gedcom7Node("DATE", date.Payload);
+                var statusDate = new Gedcom7Node("DATE", exactDate);
                 statusDate.Children.AddRange(date.Children.Where(child => child.Tag == "TIME").Select(time => new Gedcom7Node("TIME", time.Payload)));
                 status.Children.Add(statusDate);
             }
@@ -192,26 +196,19 @@ internal static class Gedcom7RequiredStructures
         }
     }
 
-    // The NOTE for a status and its date, such as "Status: COMPLETED, summer 10:00 (as told)", with the extension
-    // structures under both.
+    // The NOTE for a status and its date, such as "Status: COMPLETED, summer 10:00 (as told)", with the other structures
+    // under both.
     private static Gedcom7Node StatusNote(Gedcom7Node status, Gedcom7Node date)
     {
         var time = date.Children.Find(child => child.Tag == "TIME");
         var phrase = date.Children.Find(child => child.Tag == "PHRASE");
         var said = string.Join(' ', new[] { date.Payload, time?.Payload }.Where(text => !string.IsNullOrEmpty(text)));
 
-        if (phrase != null)
+        if (!string.IsNullOrWhiteSpace(phrase?.Payload))
         {
             said = said.Length == 0 ? phrase.Payload : $"{said} ({phrase.Payload})";
         }
 
-        var note = status.ToNote(said.Length == 0 ? $"Status: {status.Payload}" : $"Status: {status.Payload}, {said}");
-
-        foreach (var structure in date.Children)
-        {
-            note.Children.AddRange(structure.Tag.StartsWith('_') ? [structure] : structure.Children.Where(child => child.Tag.StartsWith('_')));
-        }
-
-        return note;
+        return status.ToNote(said.Length == 0 ? $"Status: {status.Payload}" : $"Status: {status.Payload}, {said}", "DATE", "PHRASE", "TIME");
     }
 }
