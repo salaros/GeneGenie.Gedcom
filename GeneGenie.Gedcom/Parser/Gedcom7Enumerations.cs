@@ -11,6 +11,7 @@ namespace GeneGenie.Gedcom.Parser;
 /// </summary>
 internal static partial class Gedcom7Enumerations
 {
+    private const string GenericEvent = "EVEN";
     private const string Other = "OTHER";
 
     // The names the migration guide maps to ROLE values (RELA: Witness becomes WITN).
@@ -55,6 +56,12 @@ internal static partial class Gedcom7Enumerations
         ["PRE-1970"] = "PRE_1970",
     };
 
+    // MacFamilyTree's tag for a civil marriage, which a family has as a MARR in 7.0.
+    private static readonly Dictionary<string, string> EventNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["MRCI"] = "MARR",
+    };
+
     private static readonly string[] Events =
     [
         "ADOP", "BAPM", "BARM", "BASM", "BIRT", "BLES", "BURI", "CENS", "CHR", "CHRA", "CONF", "CREM", "DEAT", "EMIG",
@@ -72,9 +79,11 @@ internal static partial class Gedcom7Enumerations
     // ADOP and the event a citation is cited from have no OTHER, but have a PHRASE, so they write BOTH and
     // EVEN, a generic event. A citation's EVEN holds one event type, so a
     // 5.5.1 list there is written as its first event type. SEX follows the migration guide (SEX
-    // Values). The other sets without OTHER have no PHRASE either, so their structure is replaced by a NOTE.
+    // Values), and the events a source recorded have EVEN for one 7.0 doesn't have, with no PHRASE under either, so a
+    // NOTE beside them has the text. The other sets without OTHER have no PHRASE either, so their structure is replaced by
+    // a NOTE.
     private static readonly Enumeration Adoptions = new(["HUSB", "WIFE", "BOTH"], "BOTH");
-    private static readonly Enumeration CitedEvents = new(EventsAndAttributes, "EVEN") { TakesFirstOfList = true };
+    private static readonly Enumeration CitedEvents = new(EventsAndAttributes, GenericEvent) { Renames = EventNames, TakesFirstOfList = true };
     private static readonly Enumeration ChildStatuses = new(["CHALLENGED", "DISPROVEN", "PROVEN"], Unlisted: null);
     private static readonly Enumeration EventsNotHappened = new(Events, Unlisted: null);
     private static readonly Enumeration Media = new(
@@ -92,7 +101,14 @@ internal static partial class Gedcom7Enumerations
 
     private static readonly Enumeration Pedigrees = new(["ADOPTED", "BIRTH", "FOSTER", "SEALING", Other], Other);
     private static readonly Enumeration Qualities = new(["0", "1", "2", "3"], Unlisted: null);
-    private static readonly Enumeration RecordedEvents = new(EventsAndAttributes, Unlisted: null) { IsList = true };
+    private static readonly Enumeration RecordedEvents = new(EventsAndAttributes, GenericEvent)
+    {
+        IsList = true,
+        IsNotedBeside = true,
+        NoteLabel = "Events",
+        Renames = EventNames,
+    };
+
     private static readonly Enumeration Restrictions = new(["CONFIDENTIAL", "LOCKED", "PRIVACY"], Unlisted: null) { IsList = true };
     private static readonly Enumeration Roles = new(
         ["CHIL", "CLERGY", "FATH", "FRIEND", "GODP", "HUSB", "MOTH", "MULTIPLE", "NGHBR", "OFFICIATOR", "PARENT", "SPOU", "WIFE", "WITN", Other],
@@ -101,7 +117,7 @@ internal static partial class Gedcom7Enumerations
         Renames = RoleNames,
     };
 
-    private static readonly Enumeration Sexes = new(["M", "F", "X", "U"], "U") { ByFirstLetter = true };
+    private static readonly Enumeration Sexes = new(["M", "F", "X", "U"], "U") { ByFirstLetter = true, IsNotedBeside = true, NoteLabel = "Sex" };
 
     /// <summary>
     /// Gives a GEDCOM 7.0 role in words, such as Witness for WITN, for writing it to GEDCOM 5.5.1, which has no
@@ -149,7 +165,15 @@ internal static partial class Gedcom7Enumerations
 
             if (set != null)
             {
+                var text = parent.Children[i].Payload;
                 parent.Children[i] = set.Migrate(parent.Children[i]);
+                var note = set.NoteBeside(text);
+
+                if (note != null)
+                {
+                    i++;
+                    parent.Children.Insert(i, note);
+                }
             }
         }
     }
@@ -213,7 +237,13 @@ internal static partial class Gedcom7Enumerations
         public bool ByFirstLetter { get; init; }
 
         /// <summary>
-        /// Gets what the NOTE that replaces the structure says the text is, such as Status for <c>NOTE Status:
+        /// Gets a value indicating whether the values the set doesn't have go in a NOTE beside the structure, which keeps
+        /// the others and what is under it, as it may have no PHRASE.
+        /// </summary>
+        public bool IsNotedBeside { get; init; }
+
+        /// <summary>
+        /// Gets what the NOTE that replaces the structure, or is beside it, says the text is, such as Status for <c>NOTE Status:
         /// Cleared</c>, so the text keeps its meaning; <c>null</c> to write the text alone.
         /// </summary>
         public string NoteLabel { get; init; }
@@ -228,9 +258,12 @@ internal static partial class Gedcom7Enumerations
             var text = structure.Payload.Trim();
             var values = IsList ? Items(text) : [text];
 
-            // An empty payload has no text to keep, and the structure may hold more, such as DATA.EVEN's DATE.
+            // An enumeration has no empty value (grammar.abnf, Enum), and one can't be made up for the lines under the structure,
+            // such as DATA.EVEN's DATE, except for EVEN, an event of any kind.
             if (values.All(value => value.Length == 0))
             {
+                structure.Payload = Unlisted == GenericEvent ? GenericEvent : string.Empty;
+                structure.Tag = Unlisted == GenericEvent ? structure.Tag : GedcomCustomTag.ExtensionTag(structure.Tag);
                 return structure;
             }
 
@@ -238,7 +271,13 @@ internal static partial class Gedcom7Enumerations
 
             if (!migrated.Contains(null))
             {
-                structure.Payload = string.Join(", ", migrated);
+                structure.Payload = string.Join(", ", migrated.Distinct(StringComparer.Ordinal));
+                return structure;
+            }
+
+            if (IsNotedBeside)
+            {
+                structure.Payload = string.Join(", ", migrated.Where(value => value != null).DefaultIfEmpty(Unlisted).Distinct(StringComparer.Ordinal));
                 return structure;
             }
 
@@ -251,13 +290,20 @@ internal static partial class Gedcom7Enumerations
             }
 
             structure.Payload = firstOfList ?? Unlisted;
-
-            if (!ByFirstLetter)
-            {
-                structure.AddPhrase(description);
-            }
-
+            structure.AddPhrase(description);
             return structure;
+        }
+
+        /// <summary>
+        /// Gives the NOTE to put beside a structure, with the values that the set doesn't have.
+        /// </summary>
+        /// <param name="payload">The structure's payload as it was read.</param>
+        /// <returns>The NOTE, or null when the set has every value or its structure has no NOTE beside it.</returns>
+        public Gedcom7Node NoteBeside(string payload)
+        {
+            var values = IsList ? Items(payload) : [payload.Trim()];
+            var unlisted = values.Where(value => value.Length > 0 && Value(value) == null).ToList();
+            return IsNotedBeside && unlisted.Count > 0 ? new Gedcom7Node("NOTE", $"{NoteLabel}: {string.Join(", ", unlisted)}") : null;
         }
 
         private static string[] Items(string list)

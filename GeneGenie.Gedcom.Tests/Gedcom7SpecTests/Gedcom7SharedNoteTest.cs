@@ -138,8 +138,8 @@ public sealed class Gedcom7SharedNoteTest : IDisposable
     }
 
     /// <summary>
-    /// SNOTE is read only from a file whose header says 7.0. A 5.5.1 file that uses it is read as before: the
-    /// record is reported and dropped.
+    /// SNOTE is read only from a file whose header says 7.0. A 5.5.1 file that uses it keeps it as a
+    /// record the reader doesn't know, and reports it.
     /// </summary>
     [Fact]
     public void Shared_note_in_a_gedcom551_file_is_still_reported()
@@ -148,7 +148,7 @@ public sealed class Gedcom7SharedNoteTest : IDisposable
 
         var reader = GedcomRecordReader.CreateReader(path);
 
-        Assert.Contains(reader.Warnings, warning => warning.Code == GedcomReaderWarningCode.UnknownTag);
+        Assert.Contains(reader.Warnings, warning => warning.Code == GedcomReaderWarningCode.UnknownTagKept);
     }
 
     /// <summary>

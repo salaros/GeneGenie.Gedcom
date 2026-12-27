@@ -11,11 +11,14 @@ namespace GeneGenie.Gedcom.Parser;
 /// Used to save a GedcomDatabase to a GEDCOM file.
 /// </summary>
 
-public class GedcomRecordWriter
+public class GedcomRecordWriter : GedcomFileWriter
 {
     // The NAME of the submitter written for a GEDCOM 7.0 file's data without one, which GedcomSubmitterRecord also
     // writes for a submitter with no name.
     private const string UnknownSubmitterName = "Unknown";
+
+    // 5.5.1's TIME_VALUE, which has no time zone.
+    private const string TimeFormat = "HH:mm:ss";
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GedcomRecordWriter"/> class.
@@ -34,34 +37,6 @@ public class GedcomRecordWriter
     /// Gets or sets the database for the file being written.
     /// </summary>
     public GedcomDatabase Database { get; set; }
-
-    /// <summary>
-    /// Gets or sets the name of the application that created the GEDCOM file.
-    /// </summary>
-    public string ApplicationName { get; set; }
-
-    /// <summary>
-    /// Gets or sets the application version that created the GEDCOM file.
-    /// </summary>
-    public string ApplicationVersion { get; set; }
-
-    /// <summary>
-    /// Gets or sets the application system identifier.
-    /// </summary>
-    public string ApplicationSystemId { get; set; }
-
-    /// <summary>
-    /// Gets or sets the owner name for the software that created the GEDCOM.
-    /// </summary>
-    public string Corporation { get; set; }
-
-    /// <summary>
-    /// Gets or sets the corporation address.
-    /// </summary>
-    /// <summary>
-    /// The corporation address.
-    /// </summary>
-    public GedcomAddress CorporationAddress { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether to use the information separator when saving.
@@ -114,11 +89,12 @@ public class GedcomRecordWriter
     /// <see cref="OutputGedcom(GedcomDatabase, Stream)"/>, except that a name writes only the name pieces that were given.
     /// </summary>
     /// <param name="database">The database to output.</param>
+    /// <param name="header">The header to write in place of the database's.</param>
     /// <param name="stream">The stream to write to, which is left open.</param>
-    internal static void OutputGedcomForMigration(GedcomDatabase database, Stream stream)
+    internal static void OutputGedcomForMigration(GedcomDatabase database, GedcomHeader header, Stream stream)
     {
         using var writer = new GedcomStreamWriter(stream, new UTF8Encoding(), 1024, true) { IsForGedcom7Writer = true };
-        new GedcomRecordWriter().Write(database, writer);
+        new GedcomRecordWriter().Write(database, header, writer);
     }
 
     /// <summary>
@@ -158,7 +134,7 @@ public class GedcomRecordWriter
     }
 
     /// <summary>
-    /// Writes the specified database to the passed writer.
+    /// Writes the specified database to the passed writer, with a header that says when it is saved and by what.
     /// Not for use outside this class as the writer must be
     /// responsibly disposed in a using block by the caller.
     /// </summary>
@@ -166,13 +142,18 @@ public class GedcomRecordWriter
     /// <param name="writer">The writer to use for outputting the database.</param>
     private void Write(GedcomDatabase database, GedcomStreamWriter writer)
     {
+        // A database created in code, rather than read from a file, has no header (issue #121). Write a
+        // default one so the output is still valid GEDCOM, without adding it to the caller's database.
+        var header = (database.Header ?? new GedcomHeader()).ForSaving(database, this, Clock.GetLocalNow(), TimeFormat);
+        Write(database, header, writer);
+    }
+
+    private void Write(GedcomDatabase database, GedcomHeader header, GedcomStreamWriter writer)
+    {
         writer.AllowInformationSeparatorOnSave = AllowInformationSeparatorOnSave;
         writer.AllowLineTabsSave = AllowLineTabsSave;
         writer.AllowTabsSave = AllowTabsSave;
 
-        // A database created in code, rather than read from a file, has no header (issue #121). Write a
-        // default one so the output is still valid GEDCOM, without adding it to the caller's database.
-        var header = database.Header ?? new GedcomHeader();
         header.Output(writer);
 
         // write records

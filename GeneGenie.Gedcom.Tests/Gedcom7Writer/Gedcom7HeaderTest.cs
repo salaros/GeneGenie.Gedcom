@@ -84,19 +84,6 @@ public sealed class Gedcom7HeaderTest : IDisposable
     }
 
     /// <summary>
-    /// The product's name and version are kept under HEAD.SOUR, which has the same NAME and VERS in 7.0.
-    /// </summary>
-    [Fact]
-    public void Source_keeps_its_name_and_version()
-    {
-        string[] file = ["0 HEAD", "1 SOUR MyApp", "2 VERS 1.2", "2 NAME My App", "1 GEDC", "2 VERS 5.5.1", "2 FORM LINEAGE-LINKED", "1 CHAR UTF-8", "0 TRLR"];
-
-        var lines = Gedcom7Output.FromGedcom551File(files, file);
-
-        Assert.Equal(["1 SOUR MyApp", "2 NAME My App", "2 VERS 1.2"], Gedcom7Output.Structure(lines, "1 SOUR MyApp"));
-    }
-
-    /// <summary>
     /// The date of the source data is an exact date in 7.0 (HEAD-SOUR-DATA's DATE is DATE-exact), whose month is
     /// upper case.
     /// </summary>

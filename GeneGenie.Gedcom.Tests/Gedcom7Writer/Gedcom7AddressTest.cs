@@ -11,11 +11,8 @@ namespace GeneGenie.Gedcom.Tests.Gedcom7Writer;
 /// </summary>
 public sealed class Gedcom7AddressTest : IDisposable
 {
-    // Longer than any of 5.5.1's address limits, the longest of which is 120 characters for EMAIL and WWW.
+    // Longer than any of the field sizes 5.5.1 gives in an address, the longest of which is 120 characters for EMAIL and WWW.
     private const string LongValue = "The Old Rectory, Church Lane, Little Snoring, near Fakenham, Norfolk, England, United Kingdom of Great Britain and Northern Ireland";
-
-    // The longest web address 5.5.1 allows (ADDRESS_WEB_PAGE {5:120}).
-    private const int Gedcom551WebAddressLength = 120;
 
     private readonly TempGedcomFiles files = new();
 
@@ -68,17 +65,17 @@ public sealed class Gedcom7AddressTest : IDisposable
     }
 
     /// <summary>
-    /// 5.5.1 still limits a web address to 120 characters (ADDRESS_WEB_PAGE {5:120}), so the 5.5.1 writer cuts the
-    /// same value there.
+    /// 5.5.1's 120 characters for a web address (ADDRESS_WEB_PAGE {5:120}) are "the minimum recommended field length",
+    /// not a limit, so the 5.5.1 writer writes the same value whole.
     /// </summary>
     [Fact]
-    public void Long_web_address_is_cut_to_the_gedcom551_length_by_the_gedcom551_writer()
+    public void Long_web_address_is_written_whole_by_the_gedcom551_writer()
     {
         var path = files.Write(Gedcom7SpecTests.Gedcom7Files.Gedcom7("0 @R1@ REPO", "1 NAME Library", $"1 WWW {LongValue}"));
         var database = GedcomRecordReader.CreateReader(path).Database;
 
         var lines = Gedcom7SpecTests.Gedcom7Files.WriteGedcom551(files, database);
 
-        Assert.Contains($"1 WWW {LongValue[..Gedcom551WebAddressLength]}", lines);
+        Assert.Contains($"1 WWW {LongValue}", lines);
     }
 }

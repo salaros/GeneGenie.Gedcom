@@ -6,4 +6,4 @@
   read `docs/gedcom7.md`. It maps the 7.0 pipeline and the tools that convert a file, compare output
   between two commits, and download the specification.
 - `TODO.md` holds the open questions, assumptions and deferred work. `TodoFileTest` checks its format:
-  every code source needs a line number that exists.
+  a code source names the member it is about, `(path/File.cs#Member)`, or only the file, and no line number.

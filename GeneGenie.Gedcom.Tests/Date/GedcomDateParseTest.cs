@@ -56,6 +56,11 @@ public class GedcomDateParseTest
     {
         yield return new object[] { "2015", new DateTime(2015, 1, 1), new DateTime(2015, 12, 31, 23, 59, 59), ParserMessageIds.InterpretedAsYearRange };
         yield return new object[] { "Feb 2015", new DateTime(2015, 2, 1), new DateTime(2015, 2, 28, 23, 59, 59), ParserMessageIds.InterpretedAsMonthRange };
+
+        // The last year a DateTime has.
+        yield return new object[] { "9999", new DateTime(9999, 1, 1), new DateTime(9999, 12, 31, 23, 59, 59), ParserMessageIds.InterpretedAsYearRange };
+        yield return new object[] { "Dec 9999", new DateTime(9999, 12, 1), new DateTime(9999, 12, 31, 23, 59, 59), ParserMessageIds.InterpretedAsMonthRange };
+        yield return new object[] { "Nov 9999", new DateTime(9999, 11, 1), new DateTime(9999, 11, 30, 23, 59, 59), ParserMessageIds.InterpretedAsMonthRange };
     }
 
     /// <summary>
@@ -128,6 +133,25 @@ public class GedcomDateParseTest
 
         Assert.Equal(expectedDate, date.DateTime1);
         Assert.Equal(expectedMessage, date.ParserMessages.Single().MessageId);
+    }
+
+    /// <summary>
+    /// What looks like a calendar escape in a date's phrase is part of the text, so the date keeps its own calendar.
+    /// </summary>
+    /// <param name="dateText">The date.</param>
+    /// <param name="dateType">Its calendar.</param>
+    [Theory]
+    [InlineData("INT 5 MAY 1700 (per page @#4@)", GedcomDateType.Gregorian)]
+    [InlineData("(per page @#4@)", GedcomDateType.Gregorian)]
+    [InlineData("@#DJULIAN@ INT 5 MAY 1700 (per page @#4@)", GedcomDateType.Julian)]
+    [InlineData("INT @#DISLAMIC@ 5 MAY 1700 (a)", GedcomDateType.Unknown)]
+    public void Escape_in_a_phrase_is_not_a_calendar(string dateText, GedcomDateType dateType)
+    {
+        var date = new GedcomDate();
+
+        date.ParseDateString(dateText);
+
+        Assert.Equal(dateType, date.DateType);
     }
 
     [Theory]

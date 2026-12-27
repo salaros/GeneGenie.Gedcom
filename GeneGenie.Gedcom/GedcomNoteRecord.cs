@@ -148,6 +148,8 @@ public class GedcomNoteRecord : GedcomRecord, IEquatable<GedcomNoteRecord>
 
         // A 7.0 MIME, LANG and TRAN are of the text as read, so they are written only while that is unchanged.
         OutputGedcom7LinesUnder(sw, "NOTE", Text, Level + 1);
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>

@@ -24,7 +24,8 @@ public static class Program
         Usage: dotnet run --project tools/GeneGenie.Gedcom.Convert -- <file.ged> [options]
 
           --to 7|551     The version to write: 7 for 7.0 (the default), 551 for 5.5.1.
-          --out <file>   Where to write it. Without it the file goes to standard output.
+          --out <file>   Where to write it, in a folder that is made if it isn't there. Without it the file
+                         goes to standard output.
           --check        Read the file and print its warnings, but write nothing.
           --renumber     Give the records new ids, as the reader does by default. Without it the ids in the
                          file are kept, so the output lines up with the input.
@@ -94,6 +95,11 @@ public static class Program
             GedcomRecordWriter.OutputGedcom(database, buffer);
         }
 
+        if (options.Output != null)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(options.Output)));
+        }
+
         using var output = options.Output == null ? Console.OpenStandardOutput() : File.Create(options.Output);
         buffer.WriteTo(output);
     }
@@ -120,7 +126,8 @@ public static class Program
                     case "--to" when hasValue && args[i + 1] is Gedcom7 or Gedcom551:
                         options = options with { Version = args[++i] };
                         break;
-                    case "--out" when hasValue:
+                    // A file whose name starts with a dash can still be given, as ./-name.
+                    case "--out" when hasValue && args[i + 1] is not ("" or ['-', ..]):
                         options = options with { Output = args[++i] };
                         break;
                     case "--check":

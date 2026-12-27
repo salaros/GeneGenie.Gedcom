@@ -28,13 +28,21 @@ internal static class Gedcom551Lines
                 continue;
             }
 
-            var (level, node) = ParseLine(line);
+            var (levelWritten, node) = ParseLine(line);
+
+            // A line that skips a level is under the line before it.
+            var level = Math.Min(levelWritten, open.Count);
 
             if (node.Tag == "CONC")
             {
                 // A CONC continues the line before it: a CONT at its own level when there is one, else its parent.
                 var continued = open.Count > level && open[level].Tag == "CONT" ? open[level] : open[level - 1];
                 continued.Payload += node.Payload;
+                continued.HoldsPointer &= node.Payload.Length == 0;
+
+                // 5.5.1 has nothing under a CONC, so a line there goes under the line it continues.
+                open.RemoveRange(level, open.Count - level);
+                open.Add(continued);
                 continue;
             }
 
@@ -51,21 +59,35 @@ internal static class Gedcom551Lines
             open.Add(node);
         }
 
-        records.ForEach(JoinContinuedPayload);
+        records.ForEach(record => JoinContinuedPayload(record, parentTag: string.Empty));
         return records;
     }
 
-    // CONT is part of the line it is under, so its text goes into that line's payload, after a line feed.
-    private static void JoinContinuedPayload(Gedcom7Node node)
+    // CONT is part of the line it is under, so its text goes into that line's payload, after a line feed. A value over
+    // several lines that starts with what could be a pointer is text, except where 5.5.1 has a pointer.
+    private static void JoinContinuedPayload(Gedcom7Node node, string parentTag)
     {
-        if (!node.HoldsPointer)
+        // 5.5.1 has nothing under a CONT, so what is there is under the line it continues.
+        for (var i = 0; i < node.Children.Count; i++)
         {
-            var continuations = node.Children.Where(child => child.Tag == "CONT" && child.Children.Count == 0).Select(child => child.Payload);
-            node.Payload = string.Join('\n', continuations.Prepend(node.Payload));
-            node.Children.RemoveAll(child => child.Tag == "CONT" && child.Children.Count == 0);
+            if (node.Children[i].Tag == "CONT")
+            {
+                node.Children.InsertRange(i + 1, node.Children[i].Children);
+                node.Children[i].Children.Clear();
+            }
         }
 
-        node.Children.ForEach(JoinContinuedPayload);
+        var continuations = node.Children.Where(child => child.Tag == "CONT").ToList();
+        var isPointer = node.HoldsPointer && !node.Tag.StartsWith('_') && (node.Tag == "NOTE" || Gedcom7LineWriter.IsPointerStructure(parentTag.TrimStart('_'), node.Tag));
+
+        if (continuations.Count > 0 && !isPointer)
+        {
+            node.HoldsPointer = false;
+            node.Payload = string.Join('\n', continuations.Select(continuation => continuation.Payload).Prepend(node.Payload));
+            node.Children.RemoveAll(continuations.Contains);
+        }
+
+        node.Children.ForEach(child => JoinContinuedPayload(child, node.Tag));
     }
 
     private static (int Level, Gedcom7Node Node) ParseLine(string line)
