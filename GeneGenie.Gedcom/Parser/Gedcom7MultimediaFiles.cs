@@ -26,6 +26,9 @@ internal static partial class Gedcom7MultimediaFiles
     // had a file name. A 7.0 local file path has no query or fragment (gedcom-2-data-types.md, File Path).
     private const string UrlEscapedSymbols = " \"#%<>?[]^`{|}";
 
+    // Those that a URL which already has its scheme can't have either. Its %, ?, #, [ and ] mean what they do in any URL.
+    private const string UrlSymbolsNeverAllowed = " \"<>\\^`{|}";
+
     // The number of hexadecimal digits after % in a percent-encoded byte (RFC 3986 section 2.1).
     private const int EscapeDigits = 2;
 
@@ -89,9 +92,14 @@ internal static partial class Gedcom7MultimediaFiles
     {
         var trimmed = format.Trim();
 
-        if (trimmed.Length == 0 || trimmed.Contains('/'))
+        if (trimmed.Length == 0)
         {
             return format;
+        }
+
+        if (IsMediaType(trimmed))
+        {
+            return trimmed;
         }
 
         var extension = trimmed.TrimStart('.');
@@ -103,6 +111,16 @@ internal static partial class Gedcom7MultimediaFiles
 
         var subtype = new string(extension.ToLowerInvariant().Where(IsSubtypeCharacter).ToArray());
         return subtype.Length == 0 ? ArbitraryData : UnregisteredApplication + subtype;
+    }
+
+    /// <summary>
+    /// Checks whether a text is a media type.
+    /// </summary>
+    /// <param name="text">The text, such as image/jpeg or text/plain; charset=utf-8.</param>
+    /// <returns>True if it is one.</returns>
+    public static bool IsMediaType(string text)
+    {
+        return MediaTypeGrammar().IsMatch(text);
     }
 
     /// <summary>
@@ -151,7 +169,7 @@ internal static partial class Gedcom7MultimediaFiles
     /// </summary>
     /// <param name="path">A 5.5.1 path, such as d:\Media\scan.jpg, or a URL.</param>
     /// <returns>
-    /// The URL. A URL with a scheme is kept. An absolute path becomes a file URL in RFC 8089's form, such as
+    /// The URL. A URL with a scheme is kept, with the characters that no URL has percent-encoded. An absolute path becomes a file URL in RFC 8089's form, such as
     /// file:///d:/Media/scan.jpg, and a relative path a relative URL with slashes. A character a URL can't hold is
     /// percent-encoded, and an existing percent-encoded byte is kept, so a URL read from a 7.0 file is unchanged.
     /// </returns>
@@ -159,9 +177,16 @@ internal static partial class Gedcom7MultimediaFiles
     {
         var trimmed = path.Trim();
 
-        if (trimmed.Length == 0 || UrlScheme().IsMatch(trimmed))
+        if (trimmed.Length == 0)
         {
             return path;
+        }
+
+        if (UrlScheme().IsMatch(trimmed))
+        {
+            // A file URL's backslashes are a path's.
+            var isFile = trimmed.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
+            return Encode(isFile ? trimmed.Replace('\\', '/') : trimmed, UrlSymbolsNeverAllowed);
         }
 
         var slashed = trimmed.Replace('\\', '/');
@@ -169,16 +194,16 @@ internal static partial class Gedcom7MultimediaFiles
         if (DriveLetter().IsMatch(slashed))
         {
             // RFC 8089 appendix E.2: a DOS drive letter is the first segment of the path, file:///c:/path.
-            return $"file:///{slashed[..2]}/{Encode(slashed[2..].TrimStart('/'))}";
+            return $"file:///{slashed[..2]}/{Encode(slashed[2..].TrimStart('/'), UrlEscapedSymbols)}";
         }
 
         if (slashed.StartsWith("//", StringComparison.Ordinal))
         {
             // RFC 8089 appendix E.3: a UNC path \\host\share is the URL file://host/share.
-            return "file:" + Encode(slashed);
+            return "file:" + Encode(slashed, UrlEscapedSymbols);
         }
 
-        return slashed.StartsWith('/') ? "file://" + Encode(slashed) : Encode(slashed);
+        return (slashed.StartsWith('/') ? "file://" : string.Empty) + Encode(slashed, UrlEscapedSymbols);
     }
 
     private static bool IsSubtypeCharacter(char character)
@@ -188,7 +213,7 @@ internal static partial class Gedcom7MultimediaFiles
 
     // Percent-encodes, byte by byte in UTF-8 (RFC 3986 sections 2.1 and 2.5), the ASCII characters a URL can't hold.
     // A letter outside ASCII is a URL code point, which a valid URL string may hold as it is.
-    private static string Encode(string path)
+    private static string Encode(string path, string escapedSymbols)
     {
         var url = new StringBuilder();
 
@@ -198,7 +223,7 @@ internal static partial class Gedcom7MultimediaFiles
             var isEscape = character == '%' && i + EscapeDigits < path.Length
                 && char.IsAsciiHexDigit(path[i + 1]) && char.IsAsciiHexDigit(path[i + 2]);
 
-            if (!isEscape && ((char.IsAscii(character) && char.IsControl(character)) || UrlEscapedSymbols.Contains(character)))
+            if (!isEscape && ((char.IsAscii(character) && char.IsControl(character)) || escapedSymbols.Contains(character)))
             {
                 url.Append(CultureInfo.InvariantCulture, $"%{(int)character:X2}");
             }
@@ -214,6 +239,11 @@ internal static partial class Gedcom7MultimediaFiles
     // A URL scheme (RFC 3986 section 3.1), such as https: or file:. A single letter before the colon is a drive letter.
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9+.-]+:")]
     private static partial Regex UrlScheme();
+
+    // grammar.abnf, MediaType: a type and a subtype of RFC 6838, and any parameters of RFC 9110. The space after a semicolon
+    // is matched only before a parameter, so that there is one way to match it: two take time without end on a long text.
+    [GeneratedRegex("""^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}([ \t]*;([ \t]*[A-Za-z0-9!#$%&'*+.^_`|~-]+=([A-Za-z0-9!#$%&'*+.^_`|~-]+|"([^"\\\r\n]|\\.)*"))?)*\z""")]
+    private static partial Regex MediaTypeGrammar();
 
     [GeneratedRegex("^[A-Za-z]:")]
     private static partial Regex DriveLetter();

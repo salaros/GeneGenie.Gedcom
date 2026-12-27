@@ -72,6 +72,7 @@ public class GedcomMultimediaLink : GedcomRecord
         if (IsGedcom7DataForGedcom551(sw))
         {
             OutputCustomTags(sw, level);
+            OutputLinesWrittenLast(sw, level);
             return;
         }
 
@@ -94,6 +95,7 @@ public class GedcomMultimediaLink : GedcomRecord
         }
 
         OutputCustomTags(sw, level);
+        OutputLinesWrittenLast(sw, level);
     }
 
     private static void WriteCropPart(TextWriter sw, int level, string tag, int? value)

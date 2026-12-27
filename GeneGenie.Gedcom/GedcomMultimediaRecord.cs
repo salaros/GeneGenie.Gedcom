@@ -188,17 +188,23 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
     }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the record's restriction notice was read from a 5.5.1 file, so it is written
+    /// back to one although 5.5.1 has none here.
+    /// </summary>
+    internal bool IsRestrictedInGedcom551 { get; set; }
+
+    /// <summary>
     /// Outputs this instance as a GEDCOM record.
     /// </summary>
     /// <remarks>
-    /// The restriction notice is written only by the GEDCOM 7.0 writer: 5.5.1's MULTIMEDIA_RECORD has no RESN.
+    /// 5.5.1's MULTIMEDIA_RECORD has no RESN, so the GEDCOM 5.5.1 writer writes only one that a 5.5.1 file had.
     /// </remarks>
     /// <param name="sw">The writer to output to.</param>
     public override void Output(TextWriter sw)
     {
         base.Output(sw);
 
-        if (RestrictionNotice != GedcomRestrictionNotice.None && sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true })
+        if (RestrictionNotice != GedcomRestrictionNotice.None && (IsRestrictedInGedcom551 || sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true }))
         {
             sw.Write(Environment.NewLine);
             sw.Write(Level + 1);
@@ -294,6 +300,8 @@ public class GedcomMultimediaRecord : GedcomRecord, IEquatable<GedcomMultimediaR
             sw.Write(" TITL ");
             Util.SplitLineText(sw, title, Level + 1, MaxLineValueLength);
         }
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>

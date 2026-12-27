@@ -929,11 +929,16 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
                 }
             }
         }
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     private void OutputNamePart(TextWriter sw, string tagName, string tagValue, int level, bool onlyGivenPieces, int piece)
     {
-        if (onlyGivenPieces && (givenPieces & piece) == 0)
+        // An empty piece with lines under it wasn't given a value either, and is written for the lines.
+        var isGiven = (givenPieces & piece) != 0;
+
+        if (onlyGivenPieces && !isGiven && !(KeptLinesUnder(tagName, tagValue)?.Count > 0))
         {
             return;
         }
@@ -943,8 +948,8 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
         var repeatedName = RepeatedPieceName(tagName);
         var repeated = KeptLinesUnder(repeatedName, tagValue);
         var isForGedcom7Writer = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
-        var value = repeated?.Count > 0 && !isForGedcom7Writer
-            ? string.Join(", ", [tagValue, .. repeated.Select(piece => piece.Text)])
+        var value = repeated?.Count > 0 && !isForGedcom7Writer ? string.Join(", ", [tagValue, .. repeated.Select(piece => piece.Text)])
+            : onlyGivenPieces && !isGiven ? string.Empty
             : tagValue;
 
         sw.Write(Environment.NewLine);

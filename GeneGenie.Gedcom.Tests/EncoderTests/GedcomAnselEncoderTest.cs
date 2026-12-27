@@ -44,7 +44,7 @@ public class GedcomAnselEncoderTest
     /// <param name="birthPlace">The expected text to find in the birth place field, after translation to Unicode.</param>
     /// <param name="deathPlace">The expected text to find in the death place field, after translation to Unicode.</param>
     [Theory]
-    [InlineData("/Special Characters 0/", "slash l - uppercase (Ł), slash o - uppercase (Ø), slash d - uppercase (Ð), thorn - uppercase (Þ)", "ligature ae - uppercase (Æ), ligature oe - uppercase (Œ), miagkii znak (ʹ), middle dot (·), musical flat (♭)")]
+    [InlineData("/Special Characters 0/", "slash l - uppercase (Ł), slash o - uppercase (Ø), slash d - uppercase (Đ), thorn - uppercase (Þ)", "ligature ae - uppercase (Æ), ligature oe - uppercase (Œ), miagkii znak (ʹ), middle dot (·), musical flat (♭)")]
     [InlineData("/Special Characters 1/", "patent mark (®), plus-or-minus (±), hook o - uppercase (Ơ), hook u - uppercase (Ư)", "alif (ʾ), ayn (ʿ), slash l - lowercase (ł), slash o - lowercase (ø), slash d - lowercase (đ)")]
     [InlineData("/Special Characters 2/", "thorn - lowercase (þ), ligature ae - lowercase (æ), ligature oe - lowercase (œ), tverdyi znak (ʺ)", "dotless i - lowercase (ı), british pound (£), eth (ð), hook o - lowercase (ơ), hook u - lowercase (ư)")]
     [InlineData("/Special Characters 3/", "degree sign (°), script l (ℓ), phonograph copyright mark (℗), copyright symbol (©)", "musical sharp (♯), inverted question mark (¿), inverted exclamation mark (¡), es zet (ß)")]

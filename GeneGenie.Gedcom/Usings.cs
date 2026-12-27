@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0. See LICENSE in the project root for license information.
 // </copyright>
 
+global using System.Buffers;
 global using System.Collections;
 global using System.Collections.Immutable;
 global using System.Collections.ObjectModel;

@@ -18,7 +18,9 @@ public static class Step4SaveTree
     /// <param name="db">The database to save.</param>
     public static void Save(GedcomDatabase db)
     {
-        GedcomRecordWriter.OutputGedcom(db, "Rewritten.ged");
+        // The file's header names the program that saved it.
+        var writer = new GedcomRecordWriter { ApplicationName = "GeneGenie sample" };
+        writer.WriteGedcom(db, "Rewritten.ged");
         Console.WriteLine($"Output database to rewritten.ged.");
     }
 }

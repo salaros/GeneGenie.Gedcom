@@ -220,6 +220,8 @@ public class GedcomFamilyEvent : GedcomEvent, IEquatable<GedcomFamilyEvent>
             sw.Write(" WIFE");
             OutputGedcom7LinesUnder(sw, "WIFE", null, Level + 2);
         }
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <inheritdoc />

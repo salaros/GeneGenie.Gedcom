@@ -48,7 +48,7 @@ internal class AnselDecoder : Decoder
         // ANSEL Spacing Graphic Characters
         /* [161] */ 321, /* A1 */
         /* [162] */ 216, /* A2 */
-        /* [163] */ 208, /* A3 */
+        /* [163] */ 272, /* A3 */
         /* [164] */ 222, /* A4 */
         /* [165] */ 198, /* A5 */
         /* [166] */ 338, /* A6 */
@@ -75,8 +75,8 @@ internal class AnselDecoder : Decoder
         /* [187] */ 0xFFFD, /*  ANSEL RESERVED */
         /* [188] */ 417, /* BC */
         /* [189] */ 432, /* BD */
-        /* [190] */ 0xFFFD, /*  ANSEL RESERVED */
-        /* [191] */ 0xFFFD, /*  ANSEL RESERVED */
+        /* [190] */ 9633, /* BE, GEDCOM: empty box */
+        /* [191] */ 9632, /* BF, GEDCOM: black box */
         /* [192] */ 176, /* C0 */
         /* [193] */ 8467, /* C1 */
         /* [194] */ 8471, /* C2 */
@@ -85,11 +85,13 @@ internal class AnselDecoder : Decoder
         /* [197] */ 191, /* C5 */
         /* [198] */ 161, /* C6 */
 
-        /* 199-206 */
+        /* 199-204 */
         0xFFFD, 0xFFFD, 0xFFFD, 0xFFFD, 0xFFFD,
-        0xFFFD, 0xFFFD, 0xFFFD, /* ANSEL RESERVED */
+        0xFFFD, /* ANSEL RESERVED */
 
-        // GEDCOM extension to ANSEL
+        // GEDCOM extensions to ANSEL. Unicode has no e or o in the middle of the line, so they are plain letters.
+        /* [205] */ 'e', /* CD */
+        /* [206] */ 'o', /* CE */
         /* [207] */ 223, /* CF */
 
         /* 208-223 */

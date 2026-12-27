@@ -217,16 +217,17 @@ public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRec
 
         string levelPlusOne = (Level + 1).ToString();
 
-        string name = Name;
-        if (string.IsNullOrEmpty(name))
-        {
-            name = "Unknown";
-        }
+        // A NAME that couldn't be read, such as a pointer, is written with the other lines kept as read, though 5.5.1 has no
+        // pointer to nothing.
+        var isForGedcom7Writer = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
 
-        sw.Write(Environment.NewLine);
-        sw.Write(levelPlusOne);
-        sw.Write(" NAME ");
-        sw.Write(Util.LineText(name, Level + 1));
+        if (!string.IsNullOrEmpty(Name) || !CustomTags.Exists(line => line.Tag == "NAME" && (isForGedcom7Writer || !line.IsGedcom7Only)))
+        {
+            sw.Write(Environment.NewLine);
+            sw.Write(levelPlusOne);
+            sw.Write(" NAME ");
+            sw.Write(Util.LineText(string.IsNullOrEmpty(Name) ? "Unknown" : Name, Level + 1));
+        }
 
         if (Address != null)
         {
@@ -252,7 +253,7 @@ public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRec
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" LANG ");
-            sw.Write(languagePreference);
+            sw.Write(Util.LineText(languagePreference, Level + 1));
         }
 
         if (!string.IsNullOrEmpty(RegisteredRFN))
@@ -260,10 +261,12 @@ public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRec
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" RFN ");
-            sw.Write(RegisteredRFN);
+            sw.Write(Util.LineText(RegisteredRFN, Level + 1));
         }
 
         OutputStandard(sw);
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>

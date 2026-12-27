@@ -292,3 +292,6 @@ Temporary Items
 
 # JtBrains Rider
 **/.idea/**
+
+# GEDCOM specifications downloaded by tools/get-spec.ps1
+.spec/

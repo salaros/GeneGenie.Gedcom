@@ -157,6 +157,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             if (value != husband)
             {
                 husband = value;
+                RemovePartnerLines(value);
                 Changed();
             }
         }
@@ -180,6 +181,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             if (value != wife)
             {
                 wife = value;
+                RemovePartnerLines(value);
                 Changed();
             }
         }
@@ -275,27 +277,35 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
     // Util properties to get marriage event
 
     /// <summary>
-    /// Gets the marriage.
+    /// Gets the family's marriage, so it can be read without searching <see cref="Events"/>. This is the
+    /// first MARR event. A family without one falls back to its first civil marriage
+    /// (<see cref="GedcomEventType.MRCI"/>), which MacFamilyTree often writes as a family's only marriage
+    /// (issue #188).
     /// </summary>
     /// <value>
-    /// The marriage.
+    /// The first marriage event, or the first civil marriage if there is none, or <c>null</c> if the
+    /// family has neither.
     /// </value>
     public GedcomFamilyEvent Marriage
     {
         get
         {
-            GedcomFamilyEvent marriage = null;
+            GedcomFamilyEvent civilMarriage = null;
 
             foreach (GedcomFamilyEvent e in events)
             {
                 if (e.EventType == GedcomEventType.MARR)
                 {
-                    marriage = e;
-                    break;
+                    return e;
+                }
+
+                if (e.EventType == GedcomEventType.MRCI && civilMarriage == null)
+                {
+                    civilMarriage = e;
                 }
             }
 
-            return marriage;
+            return civilMarriage;
         }
     }
 
@@ -616,6 +626,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
 
         husband = indi;
         this.husband = string.Empty;
+        RemovePartnerLines(indi?.XRefID);
 
         if (husband != null)
         {
@@ -682,6 +693,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
 
         wife = indi;
         this.wife = string.Empty;
+        RemovePartnerLines(indi?.XRefID);
 
         if (husband != null)
         {
@@ -725,6 +737,8 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             husband = string.Empty;
         }
 
+        RemovePartnerLines(indi.XRefID);
+
         if (indi.SpouseInFamily(XRefID, out link))
         {
             indi.SpouseIn.Remove(link);
@@ -743,6 +757,8 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
         {
             wife = string.Empty;
         }
+
+        RemovePartnerLines(indi.XRefID);
 
         if (indi.SpouseInFamily(XRefID, out link))
         {
@@ -850,7 +866,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
         }
         else
         {
-            GedcomIndividualRecord child = (GedcomIndividualRecord)Database[childXrefID];
+            var child = Database[childXrefID] as GedcomIndividualRecord;
             if (child != null)
             {
                 GedcomFamilyLink link = null;
@@ -891,7 +907,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
         }
         else
         {
-            GedcomIndividualRecord child = (GedcomIndividualRecord)Database[childXrefID];
+            var child = Database[childXrefID] as GedcomIndividualRecord;
             if (child != null)
             {
                 GedcomFamilyLink link = null;
@@ -932,7 +948,7 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
         }
         else
         {
-            GedcomIndividualRecord child = (GedcomIndividualRecord)Database[childXrefID];
+            var child = Database[childXrefID] as GedcomIndividualRecord;
             if (child != null)
             {
                 GedcomFamilyLink link = null;
@@ -1138,6 +1154,124 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
     }
 
     /// <summary>
+    /// Gets the lines read under each child's CHIL that give the child's pedigree with one parent, such as Family Tree
+    /// Maker's <c>_FREL Adopted</c>, by the child's id. Once the whole file is read, those of the children in it are kept with
+    /// the pedigree they gave.
+    /// </summary>
+    internal Dictionary<string, List<GedcomCustomTag>> ParentPedigreeLines { get; } = [];
+
+    /// <summary>
+    /// Names, for <see cref="GedcomRecord.Gedcom7LinesUnder"/>, the lines that give a child's pedigree with one parent.
+    /// </summary>
+    /// <param name="child">The child's id.</param>
+    /// <returns>The name.</returns>
+    internal static string ParentPedigreeName(string child)
+    {
+        return $"CHIL {child} parent pedigree";
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether nobody is left in the family, not even a second HUSB or WIFE kept as read.
+    /// </summary>
+    internal bool HasNobody => string.IsNullOrEmpty(Husband) && string.IsNullOrEmpty(Wife) && Children.Count == 0
+        && !CustomTags.Exists(IsPartnerLine);
+
+    /// <summary>
+    /// Leaves out the second HUSB or WIFE line kept for a person who no longer belongs there, as the person was given a place
+    /// of their own in the family or was removed from it.
+    /// </summary>
+    /// <param name="person">The person's id.</param>
+    internal void RemovePartnerLines(string person)
+    {
+        if (Database?.Loading != true)
+        {
+            CustomTags.RemoveAll(line => IsPartnerLine(line) && line.Value == person);
+        }
+    }
+
+    /// <summary>
+    /// Makes the family's only partner the husband instead of the wife, or the other way round, with the lines kept under
+    /// the pointer to them.
+    /// </summary>
+    /// <param name="isHusband">Whether the partner becomes the husband.</param>
+    internal void MoveLonePartner(bool isHusband)
+    {
+        var (from, to) = isHusband ? ("WIFE", "HUSB") : ("HUSB", "WIFE");
+        var person = isHusband ? Wife : Husband;
+        var linesUnder = KeptLinesUnder(from, person);
+
+        if (isHusband)
+        {
+            Husband = person;
+            Wife = null;
+        }
+        else
+        {
+            Wife = person;
+            Husband = null;
+        }
+
+        if (linesUnder != null)
+        {
+            Gedcom7LinesUnder(to, person).AddRange(linesUnder);
+            linesUnder.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Checks whether a line is a second HUSB or WIFE that points to a person, whom changing the first doesn't remove.
+    /// </summary>
+    /// <param name="line">The line, kept as read.</param>
+    /// <returns>True if it is.</returns>
+    internal static bool IsPartnerLine(GedcomCustomTag line)
+    {
+        return line is { IsPointer: true, Tag: "HUSB" or "WIFE" } && line.Value != Parser.GedcomParser.VoidXref;
+    }
+
+    // Family Tree Maker's _FREL and _MREL for a child whose pedigree differs between the parents. Every other pedigree goes on
+    // the child's FAMC line as standard PEDI. Both are written, so the natural parent isn't lost when the file is read back.
+    private void OutputParentPedigrees(TextWriter sw, string child, GedcomFamilyLink link)
+    {
+        var linesRead = KeptLinesUnder(ParentPedigreeName(child), link.ParentPedigrees);
+
+        if (linesRead?.Count > 0)
+        {
+            OutputGedcom7LinesUnder(sw, ParentPedigreeName(child), link.ParentPedigrees, Level + 2);
+            return;
+        }
+
+        var isAsRead = linesRead != null;
+        var (father, mother) = link.Pedigree switch
+        {
+            PedigreeLinkageType.FatherAdopted => (PedigreeLinkageType.Adopted, PedigreeLinkageType.Birth),
+            PedigreeLinkageType.MotherAdopted => (PedigreeLinkageType.Birth, PedigreeLinkageType.Adopted),
+
+            // The PEDI on the child's own FAMC line says it for both.
+            _ when isAsRead || (link.FatherPedigree == link.MotherPedigree && link.Pedigree != PedigreeLinkageType.Unknown) => (PedigreeLinkageType.Unknown, PedigreeLinkageType.Unknown),
+            _ => (link.FatherPedigree, link.MotherPedigree),
+        };
+
+        OutputParentPedigree(sw, "_FREL", father);
+        OutputParentPedigree(sw, "_MREL", mother);
+    }
+
+    private void OutputParentPedigree(TextWriter sw, string tag, PedigreeLinkageType pedigree)
+    {
+        var word = pedigree switch
+        {
+            PedigreeLinkageType.Adopted => "Adopted",
+            PedigreeLinkageType.Birth => "Natural",
+            _ => null,
+        };
+
+        if (word != null)
+        {
+            sw.Write(Environment.NewLine);
+            sw.Write($"{Level + 2} {tag} {word}");
+        }
+    }
+
+    /// <summary>
     /// Output GEDCOM format for this instance.
     /// </summary>
     /// <param name="sw">Where to output the data to.</param>
@@ -1188,7 +1322,6 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             OutputGedcom7LinesUnder(sw, "WIFE", wife, Level + 2);
         }
 
-        string levelPlusTwo = (Level + 2).ToString();
         foreach (var (position, childID) in children.Index())
         {
             OutputVoidPointersAt(sw, "CHIL", position, Level + 1);
@@ -1200,36 +1333,26 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             sw.Write("@");
 
             // Each child's kept lines are named by the child, so they stay with the child when others are removed.
-            OutputGedcom7LinesUnder(sw, $"CHIL {childID}", childID, Level + 2);
+            OutputGedcom7LinesUnder(sw, RepeatedValueName("CHIL", children, position), childID, Level + 2);
 
-            GedcomIndividualRecord child = (GedcomIndividualRecord)Database[childID];
+            if (children.IndexOf(childID) < position)
+            {
+                // The same child again: its pedigree is written once, under the first.
+                continue;
+            }
+
+            foreach (var line in ParentPedigreeLines.GetValueOrDefault(childID) ?? [])
+            {
+                line.Output(sw, Level + 2);
+            }
+
+            var child = Database[childID] as GedcomIndividualRecord;
             if (child != null)
             {
-                // Only a mixed pedigree (one parent adoptive, one natural) is written here, as Family Tree
-                // Maker's _FREL / _MREL. Every other pedigree goes on the child's FAMC line as standard PEDI.
-                // Both tags are written, so the natural parent isn't lost when the file is read back.
                 GedcomFamilyLink link = null;
                 if (child.ChildInFamily(XrefId, out link))
                 {
-                    switch (link.Pedigree)
-                    {
-                        case PedigreeLinkageType.FatherAdopted:
-                            sw.Write(Environment.NewLine);
-                            sw.Write(levelPlusTwo);
-                            sw.Write(" _FREL Adopted");
-                            sw.Write(Environment.NewLine);
-                            sw.Write(levelPlusTwo);
-                            sw.Write(" _MREL Natural");
-                            break;
-                        case PedigreeLinkageType.MotherAdopted:
-                            sw.Write(Environment.NewLine);
-                            sw.Write(levelPlusTwo);
-                            sw.Write(" _FREL Natural");
-                            sw.Write(Environment.NewLine);
-                            sw.Write(levelPlusTwo);
-                            sw.Write(" _MREL Adopted");
-                            break;
-                    }
+                    OutputParentPedigrees(sw, childID, link);
                 }
                 else
                 {
@@ -1303,6 +1426,8 @@ public class GedcomFamilyRecord : GedcomRecord, IEquatable<GedcomFamilyRecord>
             sw.Write(" _MSTAT ");
             sw.Write(StartStatus.ToString());
         }
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>

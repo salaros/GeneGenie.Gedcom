@@ -6,14 +6,17 @@
 namespace GeneGenie.Gedcom;
 
 /// <summary>
-/// A top-level record with a custom tag the library doesn't model, such as the _MTTAG records Ancestry
-/// writes for its tags. It is kept with every line under it, so that it is written back when the file is
-/// saved and custom tags that point to it still find it (issue #166). Listed in
-/// <see cref="GedcomDatabase.UserDefinedRecords"/>.
+/// A top-level record with a tag the library doesn't model, such as the _MTTAG records Ancestry writes for
+/// its tags, or the LABL records MacFamilyTree writes. It is kept with every line under it, so that it is
+/// written back when the file is saved and custom tags that point to it still find it (issues #166 and
+/// #188). Listed in <see cref="GedcomDatabase.UserDefinedRecords"/>.
 /// </summary>
 /// <remarks>
-/// GEDCOM 5.5.1 calls tags that start with an underscore user-defined tags. This is a whole record of
-/// one, unlike <see cref="GedcomCustomTag"/>, which sits under another record. It is unrelated to
+/// GEDCOM 5.5.1 calls tags that start with an underscore user-defined tags. A record whose tag doesn't
+/// start with one isn't valid GEDCOM, but it is kept the same way, and the reader reports it as
+/// <see cref="GedcomReaderWarningCode.UnknownTagKept"/>. If it shares its id with a record the specification
+/// defines, such as a person, it is given a new id and the other record keeps the old one.
+/// This is a whole record, unlike <see cref="GedcomCustomTag"/>, which sits under another record. It is unrelated to
 /// <see cref="GedcomCustomRecord"/>, which the library has long used for custom tags on people and events.
 /// </remarks>
 public class GedcomUserDefinedRecord : GedcomRecord
@@ -45,7 +48,14 @@ public class GedcomUserDefinedRecord : GedcomRecord
     public string Tag { get; set; }
 
     /// <summary>
-    /// Gets or sets the value on the record's own line, if it has one.
+    /// Gets or sets a value indicating whether <see cref="Value"/> is a pointer to another record, written as @XREF@ in
+    /// the file.
+    /// </summary>
+    public bool IsPointer { get; set; }
+
+    /// <summary>
+    /// Gets or sets the value on the record's own line, or the XRefID it points to when <see cref="IsPointer"/> is set.
+    /// Empty when the line has no value.
     /// </summary>
     public string Value { get; set; } = string.Empty;
 
@@ -60,9 +70,20 @@ public class GedcomUserDefinedRecord : GedcomRecord
         sw.Write(" @");
         sw.Write(XrefId);
         sw.Write("@ ");
-        sw.Write(Tag);
 
-        if (!string.IsNullOrEmpty(Value))
+        // 7.0 allows only an extension tag for a record it doesn't have. SNOTE is its own shared note record.
+        var needsExtensionTag = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } && Tag != "SNOTE";
+        sw.Write(needsExtensionTag ? GedcomCustomTag.ExtensionTag(Tag) : Tag);
+
+        if (IsPointer)
+        {
+            // 5.5.1 has no pointer to nothing.
+            if (Value != Parser.GedcomParser.VoidXref || !IsGedcom7DataForGedcom551(sw))
+            {
+                sw.Write($" @{Value}@");
+            }
+        }
+        else if (!string.IsNullOrEmpty(Value))
         {
             sw.Write(" ");
             sw.Write(Value.Replace("@", "@@"));
@@ -88,7 +109,8 @@ public class GedcomUserDefinedRecord : GedcomRecord
         }
 
         return Tag == record.Tag
-            && Value == record.Value
+            && IsPointer == record.IsPointer
+            && (IsPointer || Value == record.Value)
             && Children.Count == record.Children.Count
             && Children.Zip(record.Children).All(pair => pair.First.HasSameContent(pair.Second));
     }

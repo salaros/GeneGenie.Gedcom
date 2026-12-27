@@ -26,6 +26,20 @@ public class GedcomChangeDate : GedcomDate
     private protected override int NoteLevel => Level;
 
     /// <inheritdoc/>
+    private protected override void MoveToNoteLevel(GedcomSourceCitation citation)
+    {
+        const int DataDateDepth = 2;
+
+        // A note or multimedia object written in place is read below the line it is under and becomes a record of its own.
+        citation.Level = NoteLevel;
+
+        if (citation.Date != null)
+        {
+            citation.Date.Level = NoteLevel + DataDateDepth;
+        }
+    }
+
+    /// <inheritdoc/>
     protected override void Changed()
     {
     }

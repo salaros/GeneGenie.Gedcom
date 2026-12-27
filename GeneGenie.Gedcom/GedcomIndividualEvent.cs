@@ -255,6 +255,8 @@ public class GedcomIndividualEvent : GedcomEvent
         {
             OutputFamily(sw);
         }
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     private void OutputFamily(TextWriter sw)

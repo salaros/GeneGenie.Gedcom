@@ -36,7 +36,11 @@ Read a file, check that it loaded, and write it back out:
     var db = reader.Database;
     Console.WriteLine($"Found {db.Individuals.Count} people and {db.Families.Count} families.");
 
-    GedcomRecordWriter.OutputGedcom(db, "rewritten.ged");
+    var writer = new GedcomRecordWriter { ApplicationName = "My Tree", ApplicationVersion = "1.0" };
+    writer.WriteGedcom(db, "rewritten.ged");
+
+The writer puts your program's name and the time of saving in the file's header. To write GEDCOM 7.0, use
+`Gedcom7RecordWriter` in the same way.
 
 ## Learn more
 
