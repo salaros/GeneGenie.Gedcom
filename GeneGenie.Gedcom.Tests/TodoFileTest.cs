@@ -12,13 +12,13 @@ namespace GeneGenie.Gedcom.Tests;
 public sealed partial class TodoFileTest
 {
     private const string FileName = "TODO.md";
-    private const string SolutionFileName = "GeneGenie.Gedcom.sln";
     private const string Header = "# TODO";
     private const string CodeExtension = ".cs";
 
     private static readonly string[] Kinds = ["question", "assumption", "deferred"];
 
-    private static readonly Lazy<string> RepositoryFolder = new(FindRepositoryFolder);
+    // What a code source can name: the library, the tests and the tools.
+    private static readonly Assembly[] Assemblies = [typeof(GedcomDatabase).Assembly, typeof(TodoFileTest).Assembly, typeof(Convert.Program).Assembly];
 
     /// <summary>
     /// The file opens with the header todo-md asks for.
@@ -95,23 +95,41 @@ public sealed partial class TodoFileTest
     }
 
     /// <summary>
-    /// A source in the code names the line it is about, so it can be opened there.
+    /// A source in the code names no line, as a line's number changes with every edit above it. It names the member it is
+    /// about, such as <c>GedcomDate.cs#ParseDateString</c>, or only the file when it is about the whole type.
     /// </summary>
     [Fact]
-    public void Every_code_source_names_a_line()
+    public void No_code_source_names_a_line()
     {
         var lines = ReadLines();
 
-        var withoutLine = TopLevelEntries(lines)
-            .Where(entry => Source(entry.Text)?.EndsWith(CodeExtension, StringComparison.Ordinal) == true)
+        var withLine = TopLevelEntries(lines)
+            .Where(entry => Source(entry.Text) is { } source && LinePattern().IsMatch(source) && WithoutPlace(source).EndsWith(CodeExtension, StringComparison.Ordinal))
             .Select(entry => entry.Line)
             .ToList();
 
-        Assert.Empty(withoutLine);
+        Assert.Empty(withLine);
     }
 
     /// <summary>
-    /// A line number in a source is inside its file. A number past the end means the code moved and the entry
+    /// The member a source names is in the type its file is named after. One that isn't was renamed, moved or deleted, so
+    /// the entry points nowhere, or may be settled.
+    /// </summary>
+    [Fact]
+    public void Every_member_a_source_names_exists()
+    {
+        var lines = ReadLines();
+
+        var missing = TopLevelEntries(lines)
+            .Where(entry => !MemberExists(Source(entry.Text)))
+            .Select(entry => entry.Line)
+            .ToList();
+
+        Assert.Empty(missing);
+    }
+
+    /// <summary>
+    /// A line number in a source is inside its file. A number past the end means the text moved and the entry
     /// points nowhere.
     /// </summary>
     [Fact]
@@ -129,7 +147,7 @@ public sealed partial class TodoFileTest
 
     private static string[] ReadLines()
     {
-        return File.ReadAllLines(Path.Combine(RepositoryFolder.Value, FileName));
+        return File.ReadAllLines(Path.Combine(Repository.Root, FileName));
     }
 
     private static IEnumerable<Entry> Entries(string[] lines)
@@ -140,7 +158,8 @@ public sealed partial class TodoFileTest
 
             if (match.Success)
             {
-                var isSubtask = match.Groups["indent"].Length > 0;
+                // Markdown takes less than two spaces for an entry of its own.
+                var isSubtask = match.Groups["indent"].Length > 1;
 
                 yield return new Entry(line, isSubtask, match.Groups["state"].Value[0], match.Groups["text"].Value);
             }
@@ -189,9 +208,27 @@ public sealed partial class TodoFileTest
             return true;
         }
 
-        var path = Path.Combine(RepositoryFolder.Value, WithoutLine(source));
+        var path = Path.Combine(Repository.Root, WithoutPlace(source));
 
         return source.EndsWith('/') ? Directory.Exists(path) : File.Exists(path);
+    }
+
+    private static bool MemberExists(string source)
+    {
+        var match = string.IsNullOrEmpty(source) ? Match.Empty : MemberPattern().Match(source);
+
+        if (!match.Success)
+        {
+            return true;
+        }
+
+        const BindingFlags Declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        var typeName = Path.GetFileNameWithoutExtension(WithoutPlace(source));
+
+        // A generic type's name ends with ` and how many type parameters it has.
+        return Assemblies.SelectMany(assembly => assembly.GetTypes())
+            .Where(type => type.Name.Split('`')[0] == typeName)
+            .Any(type => type.GetMember(match.Groups["member"].Value, Declared).Length > 0);
     }
 
     private static bool LineIsInsideFile(string source)
@@ -203,32 +240,18 @@ public sealed partial class TodoFileTest
             return true;
         }
 
-        var path = Path.Combine(RepositoryFolder.Value, WithoutLine(source));
+        var path = Path.Combine(Repository.Root, WithoutPlace(source));
+        var first = int.Parse(match.Groups["first"].Value, CultureInfo.InvariantCulture);
         var lastGroup = match.Groups["last"].Success ? "last" : "first";
         var last = int.Parse(match.Groups[lastGroup].Value, CultureInfo.InvariantCulture);
 
-        return File.Exists(path) && last <= File.ReadAllLines(path).Length;
+        return File.Exists(path) && first > 0 && first <= last && last <= File.ReadAllLines(path).Length;
     }
 
-    private static string WithoutLine(string source)
+    // The source's path, without the line or member after it.
+    private static string WithoutPlace(string source)
     {
-        return LinePattern().Replace(source, string.Empty);
-    }
-
-    /// <summary>
-    /// Finds the repository root: the first folder above the tests' own that holds the solution.
-    /// </summary>
-    private static string FindRepositoryFolder()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder != null; folder = folder.Parent)
-        {
-            if (File.Exists(Path.Combine(folder.FullName, SolutionFileName)))
-            {
-                return folder.FullName;
-            }
-        }
-
-        throw new DirectoryNotFoundException($"No folder above {AppContext.BaseDirectory} holds {SolutionFileName}.");
+        return MemberPattern().Replace(LinePattern().Replace(source, string.Empty), string.Empty);
     }
 
     [GeneratedRegex(@"^(?<indent>\s*)-\s\[(?<state>[^\]])\]\s+(?<text>.*)$")]
@@ -248,6 +271,9 @@ public sealed partial class TodoFileTest
 
     [GeneratedRegex(@":(?<first>\d+)(?:-(?<last>\d+))?$")]
     private static partial Regex LinePattern();
+
+    [GeneratedRegex(@"(?<=\.cs)#(?<member>\w+)$")]
+    private static partial Regex MemberPattern();
 
     private sealed record Entry(string Line, bool IsSubtask, char State, string Text);
 }

@@ -28,6 +28,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\GeneGenie.Gedcom\GeneGenie.Gedcom.csproj" />
+        <ProjectReference Include="..\tools\GeneGenie.Gedcom.Convert\GeneGenie.Gedcom.Convert.csproj" />
     </ItemGroup>
 
     <ItemGroup>

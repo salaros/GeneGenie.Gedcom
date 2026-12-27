@@ -10,8 +10,14 @@ open.
 - `GedcomRecordReader` reads ahead to `HEAD.GEDC.VERS` (`HeaderSaysGedcom7`) before parsing, and sets
   `GedcomParser.IsGedcom7`, which switches the line grammar: no level or id length limits, and
   `@VOID@` pointers. `GedcomDatabase.IsReadFromGedcom7` keeps the answer for the writers.
-- 7.0 behaviour inside the reader is guarded by `Parser.IsGedcom7`; search for it to find every
-  difference.
+- 7.0 behaviour inside the reader is guarded by `Parser.IsGedcom7`; search for it to find the
+  differences. A few 7.0 tags are read from a file of either version, without the check: a person's
+  `UID`, the `PHRASE` under a date, the `MEDI` of a multimedia file and the `CROP` of a link to one.
+- A line the library has no property for should be kept and written back, or reported with a warning, and
+  never dropped in silence. `TODO.md` lists the lines known to break that. `GedcomLineRules` says which
+  lines the library can hold one or many of, and what kind of value they take. `Gedcom7UnreadTags` lists
+  the 7.0 tags that a 5.5.1 file's unknown tag can be, so any other gets an underscore in 7.0.
+  `UnreadableBytesFallback` reads bytes that the file's character set doesn't have.
 - A 7.0 structure the model has no property for, such as EXID or PHRASE, is kept with its lines as a
   `GedcomCustomTag` with `IsGedcom7Only` set (`KeepGedcom7Line`). Lines under a value that does have a
   property, such as the PHRASE under a family's HUSB, are kept with that value through
@@ -39,7 +45,9 @@ Gedcom7RecordWriter.WriteGedcom
     Gedcom7Enumerations                           enumeration values, PHRASE for the rest
     Gedcom7Language                               LANG names -> BCP 47 tags
     Gedcom7MultimediaFiles                        FILE paths -> URIs, FORM -> media types
-  Gedcom7Xrefs.VoidMissing / MakeValid          @VOID@ for missing targets, ids 7.0 allows
+  Gedcom7Xrefs.VoidMissing                      @VOID@ for missing targets
+  Gedcom7Grammar.MakeValid                      what 7.0 has no place for -> extension structures
+  Gedcom7Xrefs.MakeValid                        ids 7.0 allows
   Gedcom7LineWriter                             the 7.0 file: BOM, HEAD.GEDC.VERS 7.0, SCHMA, records
 ```
 
@@ -59,18 +67,29 @@ are left out and required 5.5.1 structures, such as HEAD.SUBM, are added.
 - `GeneGenie.Gedcom.Tests/Gedcom7Writer/` holds the 7.0 writer's tests, a class per kind of structure
   or migration step; add a writer test there. `Gedcom7Output` reads a 5.5.1 file and writes it as
   7.0, for a test to compare with the migration guide's 7.0.
+- `Gedcom7OfficialTables` checks a 7.0 file against FamilySearch's tables in
+  `GeneGenie.Gedcom.Tests/Data/Gedcom70Tables/`. `Gedcom7SampleTest` does so for every 5.5.1 sample file
+  written as 7.0, and `Gedcom7ChangedLineTest` for files with one line of each kind changed.
+- `GedcomSampleLossTest` and `GedcomChangedLineLossTest`, in `RecordReaderTests/`, read files, write them
+  as 5.5.1, and fail when a value is neither in the new file nor in a warning.
+- `Gedcom7MapTest` fails when a `Gedcom7*` class in the parser's folder isn't on this page.
 - `Gedcom7OfficialFileTest` reads each of FamilySearch's official 7.0 test files in
   `GeneGenie.Gedcom.Tests/Data/Gedcom70/`, writes it with `Gedcom7RecordWriter`, and expects the same
   GEDCOM back, as `Gedcom7TreeComparer` judges it. The folder's README says where the files come from.
 
+To run only some test classes, name them, with a `*` for the namespace:
+`dotnet test --project GeneGenie.Gedcom.Tests --filter-class "*Gedcom7GrammarTest" --filter-class "*TodoFileTest"`.
+
 ## Tools
 
+- `tools/show-lines.ps1` shows what a few lines become, with the reader's warnings, as 7.0 and as 5.5.1:
+  `pwsh tools/show-lines.ps1 '0 @I1@ INDI|1 SEX X'`. Try a line there before writing a test for it.
 - `tools/GeneGenie.Gedcom.Convert` reads one file and writes it as 7.0 or 5.5.1, printing the reader's
   warnings: `dotnet run --project tools/GeneGenie.Gedcom.Convert -- <file> [--to 7|551] [--check]`.
   Run it with no arguments for every option.
 - `tools/compare-output.ps1` writes every `.ged` under `GeneGenie.Gedcom.Tests/Data` with the library
-  at two git refs and lists the files whose output or warnings changed. Run it before committing a
-  change to the reader or a writer.
+  at two git refs and lists the files whose output or warnings changed, and any that crashed the
+  converter. Run it before committing a change to the reader or a writer.
 - `tools/get-spec.ps1` downloads the 7.0.18 specification (HTML, PDF, ABNF grammar and the TSV tables
   of structures, cardinalities and enumerations) and the 5.5.1 PDF into `.spec/`, which git ignores.
   Search the TSV files there to check a structure's allowed substructures or an enumeration's values
