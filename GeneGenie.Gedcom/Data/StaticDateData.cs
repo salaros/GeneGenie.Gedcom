@@ -35,15 +35,19 @@ public static class StaticDateData
     ///  C or CIRCA from BROSKEEP files, C may be due to the date being set from a baptism / christening, but if that is the
     ///  case estimate is still reasonable to go with.
     ///
+    ///  ABT is a keyword of its own in GEDCOM 5.5.1 and 7.0, "about, meaning not exact", distinct from EST, "estimated
+    ///  based on an algorithm", so ABT and its variants map to About. C., CIRCA and ? aren't GEDCOM keywords and stay
+    ///  estimates.
+    ///
     ///  BROSKEEP seems to be stupid and doesn't make proper use of CAL e.g 'BU.9-6-1825' for a death date means it is really
     ///  the burial date that has just been copied to the death date.
     ///  Same with birth / baptism.
     /// </summary>
     internal static readonly List<GedcomDatePeriodParserMapping> PeriodMappings = new List<GedcomDatePeriodParserMapping>
     {
-        { new GedcomDatePeriodParserMapping { Text = "ABOUT", MapsTo = GedcomDatePeriod.Estimate, TextPosition = GedcomDatePeriodPosition.Prefix } },
-        { new GedcomDatePeriodParserMapping { Text = "ABT.", MapsTo = GedcomDatePeriod.Estimate, TextPosition = GedcomDatePeriodPosition.Prefix } },
-        { new GedcomDatePeriodParserMapping { Text = "ABT", MapsTo = GedcomDatePeriod.Estimate, TextPosition = GedcomDatePeriodPosition.Prefix } },
+        { new GedcomDatePeriodParserMapping { Text = "ABOUT", MapsTo = GedcomDatePeriod.About, TextPosition = GedcomDatePeriodPosition.Prefix } },
+        { new GedcomDatePeriodParserMapping { Text = "ABT.", MapsTo = GedcomDatePeriod.About, TextPosition = GedcomDatePeriodPosition.Prefix } },
+        { new GedcomDatePeriodParserMapping { Text = "ABT", MapsTo = GedcomDatePeriod.About, TextPosition = GedcomDatePeriodPosition.Prefix } },
         { new GedcomDatePeriodParserMapping { Text = "AFTER", MapsTo = GedcomDatePeriod.After, TextPosition = GedcomDatePeriodPosition.Prefix } },
         { new GedcomDatePeriodParserMapping { Text = "AFT.", MapsTo = GedcomDatePeriod.After, TextPosition = GedcomDatePeriodPosition.Prefix } },
         { new GedcomDatePeriodParserMapping { Text = "AFT", MapsTo = GedcomDatePeriod.After, TextPosition = GedcomDatePeriodPosition.Prefix } },

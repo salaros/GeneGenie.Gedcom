@@ -249,6 +249,8 @@ ModelManifest.xml
 .fake/
 /GeneGenie.Gedcom.Benchmarks/Data
 *.GED
+# The test data is committed, though git matches *.GED to .ged on case-insensitive file systems.
+!/GeneGenie.Gedcom.Tests/Data/**/*.ged
 *.ncrunchproject
 /GeneGenie.Gedcom.Data
 /GeneGenie.Gedcom.Fetcher
@@ -290,3 +292,6 @@ Temporary Items
 
 # JtBrains Rider
 **/.idea/**
+
+# GEDCOM specifications downloaded by tools/get-spec.ps1
+.spec/

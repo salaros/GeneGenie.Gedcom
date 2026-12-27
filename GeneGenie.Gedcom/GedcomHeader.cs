@@ -13,6 +13,29 @@ namespace GeneGenie.Gedcom;
 
 public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
 {
+    // The longest value the writer puts on a line before it continues the text on a CONC line, as elsewhere in the
+    // library; GEDCOM 5.5.1 allows 255 characters on a whole line.
+    private const int MaxLineValueLength = 248;
+
+    // The id of the submitter written for a GEDCOM 7.0 file's data without one, or the start of it if a record has
+    // that id.
+    private const string PlaceholderSubmitterXRefID = "SUBM";
+
+    private const string LibrarySystemId = "GeneGenie.Gedcom";
+
+    // The properties about the program that code hasn't set, so they hold what was read from a file, or the library's id.
+    private readonly HashSet<string> programPropertiesNotSet = [nameof(ApplicationSystemId)];
+
+    // The company and its address as they were read, to tell whether the address is that of the company code has set.
+    private string corporationAsRead;
+    private string addressAsRead;
+
+    private string applicationName = string.Empty;
+    private string applicationVersion = string.Empty;
+    private string applicationSystemId = LibrarySystemId;
+    private string corporation = string.Empty;
+    private GedcomAddress corporationAddress;
+
     private GedcomNoteRecord contentDescription;
 
     private string submitterXRefID;
@@ -69,7 +92,19 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
     /// <value>
     /// The name of the application.
     /// </value>
-    public string ApplicationName { get; set; } = string.Empty;
+    public string ApplicationName
+    {
+        get
+        {
+            return applicationName;
+        }
+
+        set
+        {
+            applicationName = value;
+            programPropertiesNotSet.Remove(nameof(ApplicationName));
+        }
+    }
 
     /// <summary>
     /// Gets or sets the application version.
@@ -77,7 +112,19 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
     /// <value>
     /// The application version.
     /// </value>
-    public string ApplicationVersion { get; set; } = string.Empty;
+    public string ApplicationVersion
+    {
+        get
+        {
+            return applicationVersion;
+        }
+
+        set
+        {
+            applicationVersion = value;
+            programPropertiesNotSet.Remove(nameof(ApplicationVersion));
+        }
+    }
 
     /// <summary>
     /// Gets or sets the application system identifier.
@@ -85,7 +132,19 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
     /// <value>
     /// The application system identifier.
     /// </value>
-    public string ApplicationSystemId { get; set; } = "GeneGenie.Gedcom";
+    public string ApplicationSystemId
+    {
+        get
+        {
+            return applicationSystemId;
+        }
+
+        set
+        {
+            applicationSystemId = value;
+            programPropertiesNotSet.Remove(nameof(ApplicationSystemId));
+        }
+    }
 
     /// <summary>
     /// Gets or sets the corporation.
@@ -93,7 +152,19 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
     /// <value>
     /// The corporation.
     /// </value>
-    public string Corporation { get; set; } = string.Empty;
+    public string Corporation
+    {
+        get
+        {
+            return corporation;
+        }
+
+        set
+        {
+            corporation = value;
+            programPropertiesNotSet.Remove(nameof(Corporation));
+        }
+    }
 
     /// <summary>
     /// Gets or sets the corporation address.
@@ -101,7 +172,19 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
     /// <value>
     /// The corporation address.
     /// </value>
-    public GedcomAddress CorporationAddress { get; set; }
+    public GedcomAddress CorporationAddress
+    {
+        get
+        {
+            return corporationAddress;
+        }
+
+        set
+        {
+            corporationAddress = value;
+            programPropertiesNotSet.Remove(nameof(CorporationAddress));
+        }
+    }
 
     /// <summary>
     /// Gets or sets the content description.
@@ -327,6 +410,11 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
     }
 
     /// <summary>
+    /// Gets a value indicating whether the header was read from a file, and so named the program that made it.
+    /// </summary>
+    internal bool IsProgramRead => addressAsRead != null;
+
+    /// <summary>
     /// Gets the type of the record.
     /// </summary>
     /// <value>
@@ -346,27 +434,28 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
         sw.Write("0 HEAD");
 
         sw.Write(Environment.NewLine);
-        sw.Write("1 SOUR {0}", ApplicationSystemId);
+        sw.Write($"1 SOUR {Util.LineText(ApplicationSystemId ?? string.Empty, 1)}");
 
         if (!string.IsNullOrEmpty(ApplicationName))
         {
             sw.Write(Environment.NewLine);
-            sw.Write("2 NAME {0}", ApplicationName);
+            sw.Write($"2 NAME {Util.LineText(ApplicationName, 2)}");
         }
 
         if (!string.IsNullOrEmpty(ApplicationVersion))
         {
             sw.Write(Environment.NewLine);
-            sw.Write("2 VERS {0}", ApplicationVersion);
+            sw.Write($"2 VERS {Util.LineText(ApplicationVersion, 2)}");
         }
 
         if (!string.IsNullOrEmpty(Corporation))
         {
             sw.Write(Environment.NewLine);
-            sw.Write("2 CORP {0}", Corporation);
+            sw.Write($"2 CORP {Util.LineText(Corporation, 2)}");
         }
 
-        if (CorporationAddress != null)
+        // ADDR belongs to CORP, so without a company there is nowhere to write its address.
+        if (CorporationAddress != null && !string.IsNullOrEmpty(Corporation))
         {
             CorporationAddress.Output(sw, 3);
         }
@@ -380,14 +469,13 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
             if (!string.IsNullOrEmpty(SourceName))
             {
                 sw.Write(" ");
-                sw.Write(SourceName);
+                sw.Write(Util.LineText(SourceName, 2));
             }
 
             if (!string.IsNullOrEmpty(SourceCopyright))
             {
                 sw.Write(Environment.NewLine);
-                sw.Write("3 COPR ");
-                sw.Write(SourceCopyright);
+                sw.Write($"3 COPR {Util.LineText(SourceCopyright, 3)}");
             }
 
             if (SourceDate != null)
@@ -401,13 +489,21 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
             TransmissionDate.Output(sw);
         }
 
-        sw.Write(Environment.NewLine);
-        sw.Write("1 FILE {0}", Filename);
-
-        if (ContentDescription != null)
+        // FILE_NAME has at least one character, so a header with no file name has no FILE line.
+        if (!string.IsNullOrEmpty(Filename))
         {
-            ContentDescription.Output(sw);
+            sw.Write(Environment.NewLine);
+            sw.Write("1 FILE {0}", Filename);
         }
+
+        if (!string.IsNullOrEmpty(Copyright))
+        {
+            sw.Write(Environment.NewLine);
+            sw.Write("1 COPR ");
+            Util.SplitLineText(sw, Copyright, Level + 1, MaxLineValueLength);
+        }
+
+        OutputContentDescription(sw);
 
         sw.Write(Environment.NewLine);
         sw.Write("1 GEDC");
@@ -421,18 +517,135 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
         sw.Write(Environment.NewLine);
         sw.Write("1 CHAR UTF-8");
 
+        // A GEDCOM 7.0 language tag is written to 5.5.1 as the name 5.5.1 has for its language, if it has one.
+        var language = IsGedcom7DataForGedcom551(sw) ? Parser.Gedcom7Language.ToLanguageName(Language) : Language;
+
         sw.Write(Environment.NewLine);
-        if (!string.IsNullOrWhiteSpace(Language))
+        if (!string.IsNullOrWhiteSpace(language))
         {
-            sw.Write($"1 LANG {Language}");
+            sw.Write($"1 LANG {Util.LineText(language, 1)}");
         }
 
-        bool hasSubmitter = !string.IsNullOrEmpty(submitterXRefID);
-        if (hasSubmitter)
+        var submitter = string.IsNullOrEmpty(submitterXRefID) ? Gedcom551PlaceholderSubmitterXRefID(sw) : submitterXRefID;
+
+        if (!string.IsNullOrEmpty(submitter))
         {
             sw.Write(Environment.NewLine);
-            sw.Write($"1 SUBM @{submitterXRefID}@");
+            sw.Write($"1 SUBM @{submitter}@");
         }
+
+        // The lines kept from a GEDCOM 7.0 file's header: its SCHMA, which only the 7.0 writer writes, and its extension
+        // structures, such as _HME, which both writers write.
+        OutputCustomTags(sw, Level + 1);
+
+        OutputLinesWrittenLast(sw, Level + 1);
+    }
+
+    /// <summary>
+    /// Notes that the header names the program that made the file it was read from, which a saved file doesn't name.
+    /// A property that code sets later is of the program that saves. So is the address when code changes it, or sets the
+    /// company it was read for, as a program does that saves its own file again.
+    /// </summary>
+    internal void MarkProgramAsRead()
+    {
+        programPropertiesNotSet.UnionWith([nameof(ApplicationName), nameof(ApplicationVersion), nameof(ApplicationSystemId), nameof(Corporation), nameof(CorporationAddress)]);
+        corporationAsRead = Corporation;
+        addressAsRead = AddressLines();
+    }
+
+    /// <summary>
+    /// Makes the header to write to a file: this one, with the time the file is saved and the program that saves it.
+    /// This header isn't changed.
+    /// </summary>
+    /// <param name="database">The database that is saved.</param>
+    /// <param name="writer">The writer that saves it, which may name the program.</param>
+    /// <param name="savedAt">The time the file is saved, in UTC for a 7.0 file and local for a 5.5.1 one.</param>
+    /// <param name="timeFormat">How the version writes a time.</param>
+    /// <returns>The header to write.</returns>
+    internal GedcomHeader ForSaving(GedcomDatabase database, Parser.GedcomFileWriter writer, DateTimeOffset savedAt, string timeFormat)
+    {
+        var header = (GedcomHeader)MemberwiseClone();
+
+        // The header's fields are set rather than its properties, and the date gets its database last, so none of this
+        // is recorded as a change.
+        var date = new GedcomDate { Level = Level + 1, Time = savedAt.ToString(timeFormat, CultureInfo.InvariantCulture) };
+        date.ParseDateString(savedAt.ToString("d MMM yyyy", CultureInfo.InvariantCulture).ToUpperInvariant());
+        date.Database = database;
+        header.transmissionDate = date;
+
+        if (IsProgramNamed(writer.ApplicationSystemId, writer.ApplicationName))
+        {
+            header.SetProgram(writer.ApplicationSystemId, writer.ApplicationName, writer.ApplicationVersion, writer.Corporation, writer.CorporationAddress);
+            return header;
+        }
+
+        var systemId = IfSet(ApplicationSystemId, nameof(ApplicationSystemId));
+        var name = IfSet(ApplicationName, nameof(ApplicationName));
+
+        if (IsProgramNamed(systemId, name) || !IsProgramRead)
+        {
+            var company = IfSet(Corporation, nameof(Corporation));
+            var isAddressOfAnother = programPropertiesNotSet.Contains(nameof(CorporationAddress)) && addressAsRead == AddressLines() && company != corporationAsRead;
+            header.SetProgram(systemId, name, IfSet(ApplicationVersion, nameof(ApplicationVersion)), company, isAddressOfAnother ? null : CorporationAddress);
+        }
+        else
+        {
+            // A version or company set after reading, without a program, isn't the library's.
+            header.SetProgram(LibrarySystemId, null, null, null, null);
+        }
+
+        return header;
+    }
+
+    private static bool IsProgramNamed(string systemId, string name)
+    {
+        return !string.IsNullOrWhiteSpace(systemId) || !string.IsNullOrWhiteSpace(name);
+    }
+
+    private string IfSet(string value, string property)
+    {
+        return programPropertiesNotSet.Contains(property) ? null : value;
+    }
+
+    private string AddressLines()
+    {
+        using var lines = new StringWriter();
+        CorporationAddress?.Output(lines, 3);
+        return lines.ToString();
+    }
+
+    // HEAD.SOUR needs an id, so a program with only a name has that as its id, and one with neither is the library.
+    private void SetProgram(string systemId, string name, string version, string company, GedcomAddress companyAddress)
+    {
+        applicationSystemId = new[] { systemId, name, LibrarySystemId }.First(id => !string.IsNullOrWhiteSpace(id));
+        applicationName = name;
+        applicationVersion = version;
+        corporation = company;
+        corporationAddress = companyAddress;
+    }
+
+    /// <summary>
+    /// Gets the id of the submitter the header points to when a GEDCOM 7.0 file's data without one is written as
+    /// GEDCOM 5.5.1, which requires one (HEADER: <c>+1 SUBM @&lt;XREF:SUBM&gt;@ {1:1}</c>). 7.0 made it optional. The
+    /// id is one no record in the database has, and the writer writes a submitter with it.
+    /// </summary>
+    /// <param name="sw">The writer that writes the header.</param>
+    /// <returns>The id, or null if the header has a submitter or isn't written to 5.5.1 from 7.0 data.</returns>
+    internal string Gedcom551PlaceholderSubmitterXRefID(TextWriter sw)
+    {
+        if (!string.IsNullOrEmpty(submitterXRefID) || !IsGedcom7DataForGedcom551(sw))
+        {
+            return null;
+        }
+
+        var xref = PlaceholderSubmitterXRefID;
+
+        for (var number = 1; Database[xref] != null; number++)
+        {
+            xref = $"{PlaceholderSubmitterXRefID}{number}";
+        }
+
+        return xref;
     }
 
     /// <summary>
@@ -552,6 +765,41 @@ public class GedcomHeader : GedcomRecord, IEquatable<GedcomHeader>
             hash *= 23 + TransmissionDate.GetHashCode();
 
             return hash;
+        }
+    }
+
+    // The header's NOTE. A note written in the header is written there. A shared note the header points to, as a
+    // 7.0 header's SNOTE @N1@ does, stays a record: the 7.0 writer points to it, and the 5.5.1 writer writes its text
+    // in place, as 5.5.1's header NOTE is the text that describes the file, never a pointer.
+    private void OutputContentDescription(TextWriter sw)
+    {
+        if (ContentDescription == null)
+        {
+            return;
+        }
+
+        var xref = ContentDescription.XRefID;
+
+        if (string.IsNullOrEmpty(xref))
+        {
+            ContentDescription.Output(sw);
+            return;
+        }
+
+        var level = Level + 1;
+        sw.Write(Environment.NewLine);
+
+        if (sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } && ReferenceEquals(Database?[xref], ContentDescription))
+        {
+            sw.Write($"{level} NOTE @{xref}@");
+            return;
+        }
+
+        sw.Write($"{level} NOTE ");
+
+        if (!string.IsNullOrEmpty(ContentDescription.Text))
+        {
+            Util.SplitLineText(sw, ContentDescription.Text, level, MaxLineValueLength);
         }
     }
 }

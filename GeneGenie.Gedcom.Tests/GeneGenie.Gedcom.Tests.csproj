@@ -28,6 +28,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\GeneGenie.Gedcom\GeneGenie.Gedcom.csproj" />
+        <ProjectReference Include="..\tools\GeneGenie.Gedcom.Convert\GeneGenie.Gedcom.Convert.csproj" />
     </ItemGroup>
 
     <ItemGroup>
@@ -47,6 +48,9 @@
             <CopyToOutputDirectory>Always</CopyToOutputDirectory>
         </None>
         <None Update="Data\changedate.ged">
+          <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </None>
+        <None Update="Data\Child-sealing.ged">
           <CopyToOutputDirectory>Always</CopyToOutputDirectory>
         </None>
         <None Update="Data\name-spaced.ged">
@@ -93,6 +97,12 @@
         </None>
         <None Update="Data\UidAndBurg.ged">
           <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </None>
+        <None Update="Data\Gedcom70Tables\*.tsv">
+            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </None>
+        <None Update="Data\Gedcom70\*.ged">
+            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
         </None>
     </ItemGroup>
 

@@ -19,6 +19,26 @@ public class GedcomChangeDate : GedcomDate
     {
     }
 
+    /// <summary>
+    /// Gets the level of a change date's notes. They belong to CHAN, beside its DATE (CHANGE_DATE in 5.5.1 and 7.0),
+    /// and the change date's level is the level of its DATE line.
+    /// </summary>
+    private protected override int NoteLevel => Level;
+
+    /// <inheritdoc/>
+    private protected override void MoveToNoteLevel(GedcomSourceCitation citation)
+    {
+        const int DataDateDepth = 2;
+
+        // A note or multimedia object written in place is read below the line it is under and becomes a record of its own.
+        citation.Level = NoteLevel;
+
+        if (citation.Date != null)
+        {
+            citation.Date.Level = NoteLevel + DataDateDepth;
+        }
+    }
+
     /// <inheritdoc/>
     protected override void Changed()
     {

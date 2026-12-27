@@ -251,7 +251,7 @@ public class GedcomRepositoryRecord : GedcomRecord, IComparable, IComparable<Ged
             sw.Write(Environment.NewLine);
             sw.Write((Level + 1).ToString());
             sw.Write(" NAME ");
-            string line = Name.Replace("@", "@@");
+            string line = Util.LineText(Name, Level + 1);
             sw.Write(line);
         }
 
@@ -259,6 +259,8 @@ public class GedcomRepositoryRecord : GedcomRecord, IComparable, IComparable<Ged
         {
             Address.Output(sw, Level + 1);
         }
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>

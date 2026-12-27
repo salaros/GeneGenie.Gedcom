@@ -67,10 +67,19 @@ public class GedcomMultimediaLink : GedcomRecord
     /// <param name="level">The level of the lines under the link.</param>
     internal void OutputDetails(TextWriter sw, int level)
     {
+        // GEDCOM 5.5.1's link by pointer has nothing under it (MULTIMEDIA_LINK: <c>n OBJE @&lt;XREF:OBJE&gt;@</c>), so
+        // the TITL and CROP that GEDCOM 7.0 allows there are left out when a 7.0 file's data is written as 5.5.1.
+        if (IsGedcom7DataForGedcom551(sw))
+        {
+            OutputCustomTags(sw, level);
+            OutputLinesWrittenLast(sw, level);
+            return;
+        }
+
         if (!string.IsNullOrEmpty(Title))
         {
             sw.Write(Environment.NewLine);
-            sw.Write($"{level} TITL {Title.Replace("@", "@@")}");
+            sw.Write($"{level} TITL {Util.LineText(Title, level)}");
         }
 
         if (Crop != null)
@@ -86,6 +95,7 @@ public class GedcomMultimediaLink : GedcomRecord
         }
 
         OutputCustomTags(sw, level);
+        OutputLinesWrittenLast(sw, level);
     }
 
     private static void WriteCropPart(TextWriter sw, int level, string tag, int? value)

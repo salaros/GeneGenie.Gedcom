@@ -50,4 +50,10 @@ public enum PedigreeLinkageType
     /// Mother Adopted
     /// </summary>
     MotherAdopted,
+
+    /// <summary>
+    /// A link none of the other values fits, GEDCOM 7.0's PEDI OTHER, usually with a PHRASE saying what it is.
+    /// GEDCOM 5.5.1 has no OTHER, so PEDI is left out of 5.5.1.
+    /// </summary>
+    Other,
 }

@@ -1,0 +1,2 @@
+# FamilySearch's test files are kept byte for byte, so git must not change their line endings.
+*.ged -text

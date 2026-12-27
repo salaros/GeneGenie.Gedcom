@@ -107,16 +107,9 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
     /// Read these for the tags already parsed, such as a date or a note. They are never written to a file,
     /// so changes made here aren't saved: to change a tag, or add or remove one, use
     /// <see cref="GedcomRecord.CustomTags"/>, which holds the same tags as read and is written back. For
-    /// _UID use <see cref="UniqueIds"/>.
+    /// _UID use <see cref="GedcomRecord.UniqueIds"/>.
     /// </remarks>
     public GedcomRecordList<GedcomCustomRecord> Custom { get; set; } = new GedcomRecordList<GedcomCustomRecord>();
-
-    /// <summary>
-    /// Gets the individual's unique identifiers, which stay the same when the file is exported again,
-    /// unlike <see cref="GedcomRecord.XRefID"/>. They are read from the GEDCOM 7 UID tag and from _UID,
-    /// which many GEDCOM 5.5.1 programs write, and are written back as _UID.
-    /// </summary>
-    public List<string> UniqueIds { get; } = [];
 
     /// <summary>
     /// Gets the individual's web links, such as their Find a Grave page, read from the _WLNK tags
@@ -188,6 +181,9 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                 case GedcomSex.Neuter:
                     str = "N";
                     break;
+                case GedcomSex.Intersex:
+                    str = "X";
+                    break;
             }
 
             return str;
@@ -219,19 +215,13 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                     GedcomFamilyRecord fam = Database[link.Family] as GedcomFamilyRecord;
                     if (fam != null)
                     {
-                        if ((fam.Husband == XRefID && string.IsNullOrEmpty(fam.Wife)) ||
-                            (fam.Wife == XRefID && string.IsNullOrEmpty(fam.Husband)))
+                        // The reader does it itself once the whole file is read.
+                        var isHusband = fam.Husband == XRefID && string.IsNullOrEmpty(fam.Wife);
+                        var isWife = fam.Wife == XRefID && string.IsNullOrEmpty(fam.Husband);
+
+                        if (Database?.Loading != true && ((isHusband && value != GedcomSex.Male) || (isWife && value == GedcomSex.Male)))
                         {
-                            if (value == GedcomSex.Male)
-                            {
-                                fam.Husband = XRefID;
-                                fam.Wife = null;
-                            }
-                            else
-                            {
-                                fam.Wife = XRefID;
-                                fam.Husband = null;
-                            }
+                            fam.MoveLonePartner(isHusband: value == GedcomSex.Male);
                         }
                     }
                     else
@@ -587,7 +577,6 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
         get
         {
             GedcomChangeDate realChangeDate = base.ChangeDate;
-            GedcomRecord record;
             GedcomChangeDate childChangeDate;
             foreach (GedcomName name in Names)
             {
@@ -628,17 +617,6 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             foreach (GedcomFamilyLink spouseIn in SpouseIn)
             {
                 childChangeDate = spouseIn.ChangeDate;
-                if (childChangeDate != null && realChangeDate != null && childChangeDate > realChangeDate)
-                {
-                    realChangeDate = childChangeDate;
-                }
-            }
-
-            foreach (string submitterID in SubmitterRecords)
-            {
-                record = Database[submitterID];
-                if (record == null) continue;
-                childChangeDate = record.ChangeDate;
                 if (childChangeDate != null && realChangeDate != null && childChangeDate > realChangeDate)
                 {
                     realChangeDate = childChangeDate;
@@ -830,15 +808,15 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                     {
                         famRec.Husband = null;
                     }
-                    else
+                    else if (famRec.Wife == XrefId)
                     {
                         famRec.Wife = null;
                     }
 
+                    famRec.RemovePartnerLines(XrefId);
+
                     // does the family have anyone left?
-                    if (string.IsNullOrEmpty(famRec.Husband) &&
-                        string.IsNullOrEmpty(famRec.Wife) &&
-                        famRec.Children.Count == 0)
+                    if (famRec.HasNobody)
                     {
                         // no, remove it
                         famRec.Delete();
@@ -856,9 +834,7 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                     famRec.Children.Remove(XrefId);
 
                     // does the family have anyone left?
-                    if (string.IsNullOrEmpty(famRec.Husband) &&
-                        string.IsNullOrEmpty(famRec.Wife) &&
-                        famRec.Children.Count == 0)
+                    if (famRec.HasNobody)
                     {
                         // no, remove it
                         famRec.Delete();
@@ -1445,15 +1421,23 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
                 case GedcomSex.Undetermined:
                     tw.Write("U");
                     break;
+
+                // GEDCOM 5.5.1 has no X, so an intersex person is written to it as U, unknown.
+                case GedcomSex.Intersex:
+                    tw.Write(tw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } ? "X" : "U");
+                    break;
             }
         }
+
+        // A 7.0 SEX with an extension value, such as SEX _Q, while Sex is still unset.
+        OutputGedcom7LinesUnder(tw, ExtensionValueName("SEX"), Sex, Level + 1);
 
         if (RestrictionNotice != GedcomRestrictionNotice.None)
         {
             tw.Write(Environment.NewLine);
             tw.Write(levelPlusOne);
             tw.Write(" RESN ");
-            tw.Write(RestrictionNotice.ToString().ToLower());
+            tw.Write(RestrictionNoticeList(tw) ?? RestrictionNotice.ToString().ToLower());
         }
 
         foreach (GedcomIndividualEvent individualEvent in events)
@@ -1469,8 +1453,9 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             }
         }
 
-        foreach (GedcomFamilyLink link in childIn)
+        foreach (var (position, link) in childIn.Index())
         {
+            OutputVoidPointersAt(tw, "FAMC", position, Level + 1);
             tw.Write(Environment.NewLine);
             tw.Write(levelPlusOne);
             tw.Write(" FAMC ");
@@ -1478,69 +1463,99 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             tw.Write(link.Family);
             tw.Write("@");
 
-            switch (link.Pedigree)
+            // FatherAdopted / MotherAdopted are non standard, we will put them out in the family record as
+            // _FREL/_MREL like Family Tree Maker.
+            var pedigree = link.Pedigree switch
             {
-                case PedigreeLinkageType.Adopted:
-                    tw.Write(Environment.NewLine);
-                    tw.Write((Level + 2).ToString());
-                    tw.Write(" PEDI adopted");
-                    break;
-                case PedigreeLinkageType.Birth:
-                    tw.Write(Environment.NewLine);
-                    tw.Write((Level + 2).ToString());
-                    tw.Write(" PEDI birth");
-                    break;
-                case PedigreeLinkageType.Foster:
-                    tw.Write(Environment.NewLine);
-                    tw.Write((Level + 2).ToString());
-                    tw.Write(" PEDI foster");
-                    break;
-                case PedigreeLinkageType.Sealing:
-                    tw.Write(Environment.NewLine);
-                    tw.Write((Level + 2).ToString());
-                    tw.Write(" PEDI sealing");
-                    break;
-                default:
-                    // FatherAdopted / MotherAdopted are
-                    // non standard, we will put them out in
-                    // the family record as _FREL/_MREL
-                    // like Family Tree Maker
-                    break;
+                PedigreeLinkageType.Adopted => "adopted",
+                PedigreeLinkageType.Birth => "birth",
+                PedigreeLinkageType.Foster => "foster",
+                PedigreeLinkageType.Sealing => "sealing",
+
+                // GEDCOM 5.5.1 has no OTHER, so PEDI, which may be left out, is left out of 5.5.1.
+                PedigreeLinkageType.Other when tw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true } => "other",
+                _ => null,
+            };
+
+            // One that only an event's FAMC gives is there already in a 7.0 file that is written again.
+            var isInEventOnly = link.Pedigree == link.PedigreeOfEvent && Database?.IsReadFromGedcom7 == true
+                && tw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+
+            if (pedigree != null && !isInEventOnly)
+            {
+                tw.Write(Environment.NewLine);
+                tw.Write((Level + 2).ToString());
+                tw.Write(" PEDI ");
+                tw.Write(pedigree);
+                link.OutputGedcom7LinesUnder(tw, "PEDI", link.Pedigree, Level + 3);
             }
 
+            // A 7.0 PEDI with an extension value, such as PEDI _STEP, while Pedigree is still unknown.
+            link.OutputGedcom7LinesUnder(tw, ExtensionValueName("PEDI"), link.Pedigree, Level + 2);
+
+            if (link.Status != ChildLinkageStatus.Unknown)
+            {
+                tw.Write(Environment.NewLine);
+                tw.Write((Level + 2).ToString());
+                tw.Write(" STAT ");
+                tw.Write(link.Status.ToString().ToLowerInvariant());
+                link.OutputGedcom7LinesUnder(tw, "STAT", link.Status, Level + 3);
+            }
+
+            link.OutputGedcom7LinesUnder(tw, ExtensionValueName("STAT"), link.Status, Level + 2);
+
+            OutputLinkNotes(tw, link, Level + 2);
             link.OutputCustomTags(tw, Level + 2);
+            link.OutputLinesWrittenLast(tw, Level + 2);
         }
 
+        OutputVoidPointersAfter(tw, "FAMC", childIn.Count, Level + 1);
+
         GedcomFamilyLink prefSpouse = SpouseIn.FirstOrDefault(s => s.PreferedSpouse == true);
+
+        // The FAMS lines written so far, so a void pointer goes back among them where it was read.
+        var spousePosition = 0;
+
         if (prefSpouse != null)
         {
+            OutputVoidPointersAt(tw, "FAMS", spousePosition, Level + 1);
+            spousePosition++;
             tw.Write(Environment.NewLine);
             tw.Write(levelPlusOne);
             tw.Write(" FAMS ");
             tw.Write("@");
             tw.Write(prefSpouse.Family);
             tw.Write("@");
+            OutputLinkNotes(tw, prefSpouse, Level + 2);
             prefSpouse.OutputCustomTags(tw, Level + 2);
+            prefSpouse.OutputLinesWrittenLast(tw, Level + 2);
         }
 
         foreach (GedcomFamilyLink link in spouseIn)
         {
             if (link != prefSpouse)
             {
+                OutputVoidPointersAt(tw, "FAMS", spousePosition, Level + 1);
+                spousePosition++;
                 tw.Write(Environment.NewLine);
                 tw.Write(levelPlusOne);
                 tw.Write(" FAMS ");
                 tw.Write("@");
                 tw.Write(link.Family);
                 tw.Write("@");
+                OutputLinkNotes(tw, link, Level + 2);
                 link.OutputCustomTags(tw, Level + 2);
+                link.OutputLinesWrittenLast(tw, Level + 2);
             }
         }
 
+        OutputVoidPointersAfter(tw, "FAMS", spousePosition, Level + 1);
+
         if (submitterRecords != null)
         {
-            foreach (string submitter in SubmitterRecords)
+            foreach (var (position, submitter) in SubmitterRecords.Index())
             {
+                OutputVoidPointersAt(tw, "SUBM", position, Level + 1);
                 tw.Write(Environment.NewLine);
                 tw.Write(levelPlusOne);
                 tw.Write(" SUBM ");
@@ -1550,28 +1565,40 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             }
         }
 
-        foreach (GedcomAssociation association in Associations)
+        OutputVoidPointersAfter(tw, "SUBM", submitterRecords?.Count ?? 0, Level + 1);
+
+        foreach (var (position, association) in Associations.Index())
         {
+            OutputVoidPointersAt(tw, "ASSO", position, Level + 1);
             association.Output(tw);
         }
 
+        OutputVoidPointersAfter(tw, "ASSO", Associations.Count, Level + 1);
+
         if (alia != null)
         {
-            foreach (string aliaValue in Alia)
+            foreach (var (position, aliaValue) in Alia.Index())
             {
+                OutputVoidPointersAt(tw, "ALIA", position, Level + 1);
                 tw.Write(Environment.NewLine);
                 tw.Write(levelPlusOne);
                 tw.Write(" ALIA ");
                 tw.Write("@");
                 tw.Write(aliaValue);
                 tw.Write("@");
+
+                // Each alias's kept lines are named by the alias, so they stay with it when others are removed.
+                OutputGedcom7LinesUnder(tw, RepeatedValueName("ALIA", alia, position), aliaValue, Level + 2);
             }
         }
 
+        OutputVoidPointersAfter(tw, "ALIA", alia?.Count ?? 0, Level + 1);
+
         if (anci != null)
         {
-            foreach (string anciValue in Anci)
+            foreach (var (position, anciValue) in Anci.Index())
             {
+                OutputVoidPointersAt(tw, "ANCI", position, Level + 1);
                 tw.Write(Environment.NewLine);
                 tw.Write(levelPlusOne);
                 tw.Write(" ANCI ");
@@ -1581,10 +1608,13 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             }
         }
 
+        OutputVoidPointersAfter(tw, "ANCI", anci?.Count ?? 0, Level + 1);
+
         if (desi != null)
         {
-            foreach (string desiValue in Desi)
+            foreach (var (position, desiValue) in Desi.Index())
             {
+                OutputVoidPointersAt(tw, "DESI", position, Level + 1);
                 tw.Write(Environment.NewLine);
                 tw.Write(levelPlusOne);
                 tw.Write(" DESI ");
@@ -1594,12 +1624,14 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             }
         }
 
+        OutputVoidPointersAfter(tw, "DESI", desi?.Count ?? 0, Level + 1);
+
         if (!string.IsNullOrEmpty(PermanentRecordFileNumber))
         {
             tw.Write(Environment.NewLine);
             tw.Write(levelPlusOne);
             tw.Write(" RFN ");
-            string line = PermanentRecordFileNumber.Replace("@", "@@");
+            var line = Util.LineText(PermanentRecordFileNumber, Level + 1);
             tw.Write(line);
         }
 
@@ -1608,17 +1640,8 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
             tw.Write(Environment.NewLine);
             tw.Write(levelPlusOne);
             tw.Write(" AFN ");
-            string line = AncestralFileNumber.Replace("@", "@@");
+            var line = Util.LineText(AncestralFileNumber, Level + 1);
             tw.Write(line);
-        }
-
-        // GEDCOM 5.5.1 has no UID tag, so unique ids are written as _UID, which most programs read.
-        foreach (var uniqueId in UniqueIds)
-        {
-            tw.Write(Environment.NewLine);
-            tw.Write(levelPlusOne);
-            tw.Write(" _UID ");
-            tw.Write(uniqueId.Replace("@", "@@"));
         }
 
         // NOTE: this should always be NULL, it is here as
@@ -1628,6 +1651,8 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
         {
             Address.Output(tw, Level + 1);
         }
+
+        OutputLinesWrittenLast(tw, Level + 1);
     }
 
     private int CompareEvents(GedcomRecordList<GedcomIndividualEvent> thisEvents, GedcomRecordList<GedcomIndividualEvent> otherEvents)
@@ -1656,6 +1681,20 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
         }
 
         return 0;
+    }
+
+    // The NOTE pointers under a FAMC or FAMS link, which 5.5.1's CHILD_TO_FAMILY_LINK and SPOUSE_TO_FAMILY_LINK and
+    // 7.0's FAMC and FAMS allow. Left out, the note would be written as a record nothing points to.
+    private static void OutputLinkNotes(TextWriter tw, GedcomFamilyLink link, int level)
+    {
+        foreach (var (position, noteId) in link.Notes.Index())
+        {
+            link.OutputVoidPointersAt(tw, "NOTE", position, level);
+            tw.Write(Environment.NewLine);
+            tw.Write($"{level} NOTE @{noteId}@");
+        }
+
+        link.OutputVoidPointersAfter(tw, "NOTE", link.Notes.Count, level);
     }
 
     private int CompareNotes(GedcomIndividualRecord individual)

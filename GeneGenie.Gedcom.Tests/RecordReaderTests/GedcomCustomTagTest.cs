@@ -7,7 +7,8 @@ namespace GeneGenie.Gedcom.Tests.RecordReaderTests;
 
 /// <summary>
 /// Tests for keeping custom tags, the ones starting with an underscore that programs add and the library
-/// doesn't model, so they can be read and are written back when the file is saved (issue #166).
+/// doesn't model, so they can be read and are written back when the file is saved (issue #166). Tags
+/// without an underscore are kept in the same way; see <see cref="GedcomUnknownTagTest"/>.
 /// </summary>
 public sealed class GedcomCustomTagTest : IDisposable
 {
@@ -79,6 +80,20 @@ public sealed class GedcomCustomTagTest : IDisposable
         GedcomRecordWriter.OutputGedcom(database, output);
 
         Assert.Contains(line, File.ReadAllLines(output));
+    }
+
+    /// <summary>
+    /// A date's calendar escape under a custom tag, such as @#DJULIAN@, isn't text, so it is saved as read rather
+    /// than with its at signs doubled (ged551.pdf, DATE_CALENDAR_ESCAPE).
+    /// </summary>
+    [Fact]
+    public void Calendar_escape_in_a_custom_tag_date_is_saved_as_read()
+    {
+        var database = GedcomRecordReader.CreateReader(files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", "1 _SEEN Census", "2 DATE @#DJULIAN@ 1700"))).Database;
+
+        var lines = File.ReadAllLines(SaveTo(database));
+
+        Assert.Contains("2 DATE @#DJULIAN@ 1700", lines);
     }
 
     /// <summary>
@@ -240,5 +255,22 @@ public sealed class GedcomCustomTagTest : IDisposable
         var output = files.NewPath();
         GedcomRecordWriter.OutputGedcom(database, output);
         return output;
+    }
+
+    /// <summary>
+    /// A top-level record with a custom tag is read after a structure that is kept as read, such as an AGE that isn't
+    /// an age or a citation's second TEXT.
+    /// </summary>
+    /// <param name="personLines">The lines under the person read first, separated by a bar.</param>
+    [Theory]
+    [InlineData("1 DEAT|2 AGE 25")]
+    [InlineData("1 SOUR Book|2 TEXT a|2 TEXT b")]
+    public void Custom_record_after_a_kept_structure_is_read(string personLines)
+    {
+        var path = files.Write(TempGedcomFiles.Gedcom("UTF-8", ["0 @I1@ INDI", .. personLines.Split('|'), "0 @T1@ _MTTAG", "1 NAME My tag"]));
+
+        var reader = GedcomRecordReader.CreateReader(path);
+
+        Assert.Equal("My tag", reader.Database.UserDefinedRecords.Single().Children.Single().Value);
     }
 }

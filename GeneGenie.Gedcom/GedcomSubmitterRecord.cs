@@ -14,6 +14,9 @@ namespace GeneGenie.Gedcom;
 
 public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRecord>
 {
+    // The most languages 5.5.1 gives a submitter (LANGUAGE_PREFERENCE {0:3}); 7.0 gives any number.
+    private const int MaxGedcom551Languages = 3;
+
     private string name;
     private GedcomAddress address;
     private List<string> languagePreferences;
@@ -111,7 +114,9 @@ public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRec
     }
 
     /// <summary>
-    /// Gets or sets the language preferences.
+    /// Gets or sets the languages the submitter prefers to receive data in, most preferred first. A GEDCOM 5.5.1 file
+    /// names up to 3 languages in English, and a 7.0 file gives any number as language tags, such as en or ja. Every
+    /// language read is kept; the GEDCOM 5.5.1 writer writes the first 3, and the 7.0 writer writes them all.
     /// </summary>
     /// <value>
     /// The language preferences.
@@ -212,31 +217,43 @@ public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRec
 
         string levelPlusOne = (Level + 1).ToString();
 
-        string name = Name;
-        if (string.IsNullOrEmpty(name))
-        {
-            name = "Unknown";
-        }
+        // A NAME that couldn't be read, such as a pointer, is written with the other lines kept as read, though 5.5.1 has no
+        // pointer to nothing.
+        var isForGedcom7Writer = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
 
-        sw.Write(Environment.NewLine);
-        sw.Write(levelPlusOne);
-        sw.Write(" NAME ");
-        sw.Write(name);
+        if (!string.IsNullOrEmpty(Name) || !CustomTags.Exists(line => line.Tag == "NAME" && (isForGedcom7Writer || !line.IsGedcom7Only)))
+        {
+            sw.Write(Environment.NewLine);
+            sw.Write(levelPlusOne);
+            sw.Write(" NAME ");
+            sw.Write(Util.LineText(string.IsNullOrEmpty(Name) ? "Unknown" : Name, Level + 1));
+        }
 
         if (Address != null)
         {
             Address.Output(sw, Level + 1);
         }
 
-        foreach (string languagePreference in LanguagePreferences)
+        var languagePreferences = LanguagePreferences.Where(languagePreference => !string.IsNullOrEmpty(languagePreference));
+
+        // A GEDCOM 7.0 file's language tags are written as the 5.5.1 names of their languages, each once, leaving
+        // out a tag whose language 5.5.1 doesn't name.
+        if (IsGedcom7DataForGedcom551(sw))
         {
-            if (!string.IsNullOrEmpty(languagePreference))
-            {
-                sw.Write(Environment.NewLine);
-                sw.Write(levelPlusOne);
-                sw.Write(" LANG ");
-                sw.Write(languagePreference);
-            }
+            languagePreferences = languagePreferences.Select(Parser.Gedcom7Language.ToLanguageName).Where(name => name != null).Distinct(StringComparer.OrdinalIgnoreCase);
+        }
+
+        if (sw is not Parser.GedcomStreamWriter { IsForGedcom7Writer: true })
+        {
+            languagePreferences = languagePreferences.Take(MaxGedcom551Languages);
+        }
+
+        foreach (var languagePreference in languagePreferences)
+        {
+            sw.Write(Environment.NewLine);
+            sw.Write(levelPlusOne);
+            sw.Write(" LANG ");
+            sw.Write(Util.LineText(languagePreference, Level + 1));
         }
 
         if (!string.IsNullOrEmpty(RegisteredRFN))
@@ -244,10 +261,12 @@ public class GedcomSubmitterRecord : GedcomRecord, IEquatable<GedcomSubmitterRec
             sw.Write(Environment.NewLine);
             sw.Write(levelPlusOne);
             sw.Write(" RFN ");
-            sw.Write(RegisteredRFN);
+            sw.Write(Util.LineText(RegisteredRFN, Level + 1));
         }
 
         OutputStandard(sw);
+
+        OutputLinesWrittenLast(sw, Level + 1);
     }
 
     /// <summary>

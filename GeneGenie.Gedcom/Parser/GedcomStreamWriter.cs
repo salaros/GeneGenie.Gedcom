@@ -106,6 +106,14 @@ internal class GedcomStreamWriter : StreamWriter
     public bool AllowTabsSave { get; set; }
 
     /// <summary>
+    /// Gets a value indicating whether this GEDCOM 5.5.1 output is for the GEDCOM 7.0 writer, which migrates it.
+    /// A name then writes only the name pieces that were given, by a piece line in the file or by calling code, and
+    /// leaves out those derived from the NAME value, so the 7.0 writer doesn't add pieces. Lines kept from a 7.0
+    /// file that only 7.0 has, such as a PHRASE, are written only then, as 5.5.1 can't hold them.
+    /// </summary>
+    public bool IsForGedcom7Writer { get; init; }
+
+    /// <summary>
     /// Writes a character to the stream.
     /// </summary>
     /// <param name="value">The character to write to the stream.</param>

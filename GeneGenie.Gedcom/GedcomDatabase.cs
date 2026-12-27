@@ -142,8 +142,8 @@ public class GedcomDatabase : IEnumerator
     }
 
     /// <summary>
-    /// Gets a list of the top-level records with custom tags the library doesn't model, such as
-    /// Ancestry's _MTTAG records. See <see cref="GedcomUserDefinedRecord"/>.
+    /// Gets a list of the top-level records with tags the library doesn't model, such as Ancestry's _MTTAG
+    /// records or MacFamilyTree's LABL records. See <see cref="GedcomUserDefinedRecord"/>.
     /// </summary>
     public virtual List<GedcomUserDefinedRecord> UserDefinedRecords
     {
@@ -197,6 +197,13 @@ public class GedcomDatabase : IEnumerator
     /// that records aren't all marked as changed; change dates read from the file are kept as they were.
     /// </summary>
     public bool UpdateChangeDates { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the database was read from a file whose header says GEDCOM 7.0, so
+    /// what it holds already follows 7.0, such as a BET date whose later date comes first, which the 7.0 writer
+    /// keeps rather than putting the earlier date first as it does for a 5.5.1 file.
+    /// </summary>
+    internal bool IsReadFromGedcom7 { get; set; }
 
     /// <summary>
     /// Gets or sets the GedcomRecord associated with the given XRef.

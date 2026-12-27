@@ -13,7 +13,9 @@ namespace GeneGenie.Gedcom.Date.Tests;
 public class GedcomDatePeriodTest
 {
     /// <summary>
-    /// Date strings with the period each should be read as: a range, an exact date or an estimate.
+    /// Date strings with the period each should be read as: a range, an exact date, an estimate or about.
+    /// ABT is a keyword of its own in GEDCOM 5.5.1 and 7.0 (about, not exact), distinct from EST (estimated by an
+    /// algorithm), so ABT and its variants are read as about. C., CIRCA and ? aren't GEDCOM keywords, and stay estimates.
     /// </summary>
     /// <returns>The date strings and expected periods.</returns>
     public static IEnumerable<object[]> ExpectedPeriodData()
@@ -22,9 +24,9 @@ public class GedcomDatePeriodTest
         yield return new object[] { "Jan 1899", GedcomDatePeriod.Range };
         yield return new object[] { "1 Jan 1899", GedcomDatePeriod.Exact };
         yield return new object[] { "01 Jan 1899", GedcomDatePeriod.Exact };
-        yield return new object[] { "ABOUT 1908", GedcomDatePeriod.Estimate };
-        yield return new object[] { "ABT. 1908", GedcomDatePeriod.Estimate };
-        yield return new object[] { "ABT 1908", GedcomDatePeriod.Estimate };
+        yield return new object[] { "ABOUT 1908", GedcomDatePeriod.About };
+        yield return new object[] { "ABT. 1908", GedcomDatePeriod.About };
+        yield return new object[] { "ABT 1908", GedcomDatePeriod.About };
         yield return new object[] { "AFTER 1908", GedcomDatePeriod.After };
         yield return new object[] { "AFT. 1908", GedcomDatePeriod.After };
         yield return new object[] { "AFT 1908", GedcomDatePeriod.After };

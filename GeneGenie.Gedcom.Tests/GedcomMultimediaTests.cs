@@ -168,6 +168,76 @@ public sealed class GedcomMultimediaTests : IDisposable
         Assert.Equal("Portrait", reloaded.Title);
     }
 
+    /// <summary>
+    /// A CONT line under a record-level title is a line break in the title.
+    /// </summary>
+    [Fact]
+    public void Record_level_title_keeps_its_line_break()
+    {
+        var path = files.Write(MediaWithTwoLineTitle());
+
+        var media = SingleMedia(path);
+
+        Assert.Equal("Multi" + Environment.NewLine + "line two", media.Title);
+    }
+
+    /// <summary>
+    /// A CONT line under a file's title is a line break in the title.
+    /// </summary>
+    [Fact]
+    public void File_title_keeps_its_line_break()
+    {
+        var path = files.Write(TempGedcomFiles.Gedcom("UTF-8", "0 @O1@ OBJE", "1 FILE scan", "2 FORM jpeg", "2 TITL Multi", "3 CONT line two"));
+
+        var media = SingleMedia(path);
+
+        Assert.Equal("Multi" + Environment.NewLine + "line two", media.Files.Single().Title);
+    }
+
+    /// <summary>
+    /// A record-level title with a line break is written with a CONT line, not with the break inside the TITL line.
+    /// </summary>
+    [Fact]
+    public void Record_level_title_with_a_line_break_is_written_with_cont()
+    {
+        var media = SingleMedia(files.Write(MediaWithTwoLineTitle()));
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(media.Database, output);
+
+        Assert.Equal(["1 TITL Multi", "2 CONT line two"], File.ReadAllLines(output).SkipWhile(line => line != "1 TITL Multi").Take(2));
+    }
+
+    /// <summary>
+    /// A file's title with a line break is written with a CONT line, not with the break inside the TITL line.
+    /// </summary>
+    [Fact]
+    public void File_title_with_a_line_break_is_written_with_cont()
+    {
+        var media = SingleMedia(files.Write(MediaWithOneFile()));
+        media.Files.Single().Title = "Multi" + Environment.NewLine + "line two";
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(media.Database, output);
+
+        Assert.Equal(["2 TITL Multi", "3 CONT line two"], File.ReadAllLines(output).SkipWhile(line => line != "2 TITL Multi").Take(2));
+    }
+
+    /// <summary>
+    /// A title that starts with an at sign has it doubled, so it can't be read as a pointer.
+    /// </summary>
+    [Fact]
+    public void Title_starting_with_an_at_sign_is_written_doubled()
+    {
+        var media = SingleMedia(files.Write(MediaWithOneFile()));
+        media.Files.Single().Title = "@home";
+        var output = files.NewPath();
+
+        GedcomRecordWriter.OutputGedcom(media.Database, output);
+
+        Assert.Contains("2 TITL @@home", File.ReadAllLines(output));
+    }
+
     private static GedcomMultimediaRecord SingleMedia(string path)
     {
         return GedcomRecordReader.CreateReader(path).Database.Media.Single();
@@ -176,6 +246,11 @@ public sealed class GedcomMultimediaTests : IDisposable
     private static IEnumerable<string> MediaWithOneFile()
     {
         return TempGedcomFiles.Gedcom("UTF-8", "0 @I1@ INDI", "1 NAME Jane /Roe/", "1 OBJE", "2 FILE a.jpg", "3 FORM jpg");
+    }
+
+    private static IEnumerable<string> MediaWithTwoLineTitle()
+    {
+        return TempGedcomFiles.Gedcom("UTF-8", "0 @O1@ OBJE", "1 FILE scan", "2 FORM jpeg", "1 TITL Multi", "2 CONT line two");
     }
 
     private static IEnumerable<string> MediaWithRecordTitle()

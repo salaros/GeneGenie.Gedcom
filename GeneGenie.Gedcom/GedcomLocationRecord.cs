@@ -20,6 +20,9 @@ public class GedcomLocationRecord : GedcomRecord, IEquatable<GedcomLocationRecor
 {
     private readonly List<GedcomLocationLine> lines = [];
 
+    // The levels, as read, of the last line and those it is under.
+    private readonly Stack<int> openLevels = [];
+
     /// <summary>
     /// Gets the type of the record.
     /// </summary>
@@ -60,12 +63,32 @@ public class GedcomLocationRecord : GedcomRecord, IEquatable<GedcomLocationRecor
     public string Longitude { get; set; }
 
     /// <summary>
+    /// Gets or sets the value on the record's own line, which the library doesn't use, or the XRefID it points to when
+    /// <see cref="IsPointer"/> is set. Empty when the line has no value.
+    /// </summary>
+    internal string Value { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether <see cref="Value"/> is a pointer to another record.
+    /// </summary>
+    internal bool IsPointer { get; set; }
+
+    /// <summary>
     /// Adds a line read from the file, picking out the name and coordinates.
     /// </summary>
     /// <param name="line">The line, with its level below the record.</param>
     internal void AddLine(GedcomLocationLine line)
     {
         ArgumentNullException.ThrowIfNull(line);
+
+        while (openLevels.TryPeek(out var level) && level >= line.Level)
+        {
+            openLevels.Pop();
+        }
+
+        // A line that skips a level is under the line before it.
+        openLevels.Push(line.Level);
+        line = line with { Level = openLevels.Count };
 
         if (line.Level == 1 && line.Tag == "NAME" && Name == null)
         {
@@ -92,11 +115,10 @@ public class GedcomLocationRecord : GedcomRecord, IEquatable<GedcomLocationRecor
     /// <param name="sw">The writer to output to.</param>
     public override void Output(TextWriter sw)
     {
-        sw.Write(Environment.NewLine);
-        sw.Write(Level.ToString());
-        sw.Write(" @");
-        sw.Write(XrefId);
-        sw.Write("@ _LOC");
+        // 5.5.1 has no pointer to nothing.
+        var isLeavingOutVoid = IsGedcom7DataForGedcom551(sw);
+        var hasValue = !(isLeavingOutVoid && IsPointer && Value == Parser.GedcomParser.VoidXref);
+        WriteLine(sw, Level, $"@{XrefId}@ _LOC", hasValue ? Value : string.Empty, IsPointer && hasValue);
 
         var nameWritten = false;
         var mapWritten = false;
@@ -110,6 +132,11 @@ public class GedcomLocationRecord : GedcomRecord, IEquatable<GedcomLocationRecor
         for (var index = 0; index < lines.Count; index++)
         {
             var line = lines[index];
+
+            if (isLeavingOutVoid && IsUnderVoidPointer(index))
+            {
+                continue;
+            }
 
             if (line.Level == 1 && line.Tag == "NAME" && !nameWritten)
             {
@@ -157,6 +184,8 @@ public class GedcomLocationRecord : GedcomRecord, IEquatable<GedcomLocationRecor
         }
 
         return Name == location.Name
+            && IsPointer == location.IsPointer
+            && (IsPointer || Value == location.Value)
             && Latitude == location.Latitude
             && Longitude == location.Longitude
             && lines.Where(line => !line.IsPointer).SequenceEqual(location.lines.Where(line => !line.IsPointer));
@@ -225,6 +254,27 @@ public class GedcomLocationRecord : GedcomRecord, IEquatable<GedcomLocationRecor
         {
             WriteLine(sw, 2, "LONG", Longitude, false);
         }
+    }
+
+    // Whether the line at index is a GEDCOM 7.0 void pointer or is under one.
+    private bool IsUnderVoidPointer(int index)
+    {
+        var level = int.MaxValue;
+
+        for (var above = index; above >= 0; above--)
+        {
+            if (lines[above].Level < level)
+            {
+                level = lines[above].Level;
+
+                if (lines[above] is { IsPointer: true, Value: Parser.GedcomParser.VoidXref })
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     // Whether the line at index (or the next line to be added, when index is the count) is under a MAP line.

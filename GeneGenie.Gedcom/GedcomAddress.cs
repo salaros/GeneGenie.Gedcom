@@ -13,6 +13,10 @@ namespace GeneGenie.Gedcom;
 
 public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable<GedcomAddress>
 {
+    // The most characters of a value on one 5.5.1 line, which leaves room for its level, tag and line ending in the 255
+    // that a line may have.
+    private const int MaxLineValueLength = 240;
+
     private string addressLine;
     private string addressLine1;
     private string addressLine2;
@@ -34,6 +38,13 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
     private string www1;
     private string www2;
     private string www3;
+
+    // Lines kept from under the address's values, such as an extension structure under CITY, by the value's tag, each
+    // with the value it was read under, so they are written only while the value is unchanged.
+    private Dictionary<string, (string Value, List<GedcomCustomTag> Lines)> linesUnderValues;
+
+    // The PHON, EMAIL, FAX and WWW lines after the three of each the address has properties for.
+    private List<GedcomCustomTag> furtherContacts;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GedcomAddress"/> class.
@@ -746,6 +757,11 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
     /// Get the GEDCOM 5.5 lines for the data in this object.
     /// Lines start at the given level.
     /// </summary>
+    /// <remarks>
+    /// Every value is written whole. 5.5.1's field sizes are "the minimum recommended field length", not a limit, but its
+    /// lines have at most 255 characters, so the 5.5.1 writer puts the rest of a longer value on CONC lines. 7.0 has no
+    /// line length limit.
+    /// </remarks>
     /// <param name="sw">
     /// A <see cref="TextWriter"/>.
     /// </param>
@@ -754,455 +770,131 @@ public class GedcomAddress : IComparable<GedcomAddress>, IComparable, IEquatable
     /// </param>
     public void Output(TextWriter sw, int level)
     {
-        sw.Write(Environment.NewLine);
-        sw.Write(level.ToString());
-        sw.Write(" ADDR");
+        var isForGedcom7Writer = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
 
-        if (!string.IsNullOrEmpty(AddressLine))
+        // 5.5.1's ADDRESS_STRUCTURE always has ADDR. In 7.0, PHON, EMAIL, FAX and WWW are ADDR's siblings, so an
+        // address that is only those has no ADDR.
+        string[] addressParts = [AddressLine, AddressLine1, AddressLine2, AddressLine3, City, State, PostCode, Country];
+
+        var addressLines = KeptLinesUnder("ADDR", AddressLine);
+
+        if (!isForGedcom7Writer || addressParts.Any(part => !string.IsNullOrEmpty(part)) || addressLines?.Count > 0)
         {
-            sw.Write(" ");
+            sw.Write(Environment.NewLine);
+            sw.Write(level.ToString());
+            sw.Write(" ADDR");
 
-            Util.SplitLineText(sw, AddressLine, level, 60, 3, true);
+            if (!string.IsNullOrEmpty(AddressLine))
+            {
+                sw.Write(" ");
+                WriteValue(sw, AddressLine, level);
+            }
+
+            OutputLinesUnder(sw, "ADDR", AddressLine, level + 1);
         }
 
-        string levelStr = null;
-        string levelPlusOne = null;
+        OutputPart(sw, level + 1, "ADR1", AddressLine1);
+        OutputPart(sw, level + 1, "ADR2", AddressLine2);
+        OutputPart(sw, level + 1, "ADR3", AddressLine3);
+        OutputPart(sw, level + 1, "CITY", City);
+        OutputPart(sw, level + 1, "STAE", State);
+        OutputPart(sw, level + 1, "POST", PostCode);
+        OutputPart(sw, level + 1, "CTRY", Country);
 
-        if (!string.IsNullOrEmpty(AddressLine1))
+        OutputPart(sw, level, "PHON", Phone1);
+        OutputPart(sw, level, "PHON", Phone2);
+        OutputPart(sw, level, "PHON", Phone3);
+        OutputPart(sw, level, "FAX", Fax1);
+        OutputPart(sw, level, "FAX", Fax2);
+        OutputPart(sw, level, "FAX", Fax3);
+        OutputPart(sw, level, "EMAIL", Email1);
+        OutputPart(sw, level, "EMAIL", Email2);
+        OutputPart(sw, level, "EMAIL", Email3);
+        OutputPart(sw, level, "WWW", Www1);
+        OutputPart(sw, level, "WWW", Www2);
+        OutputPart(sw, level, "WWW", Www3);
+
+        foreach (var contact in furtherContacts ?? [])
         {
-            if (levelPlusOne == null)
-            {
-                levelPlusOne = (level + 1).ToString();
-            }
+            contact.Output(sw, level);
+        }
+    }
 
-            string line = AddressLine1.Replace("@", "@@");
+    /// <summary>
+    /// Gets the lines kept from under one of the address's values, such as an extension structure under CITY. They
+    /// describe the value as it was read, so they are written only while the value is unchanged.
+    /// </summary>
+    /// <param name="tag">The value's tag, such as ADDR or CITY.</param>
+    /// <param name="value">The value as read.</param>
+    /// <returns>The lines, which the caller may add to.</returns>
+    internal List<GedcomCustomTag> LinesUnder(string tag, string value)
+    {
+        linesUnderValues ??= [];
 
-            sw.Write(Environment.NewLine);
-            sw.Write(levelPlusOne);
-            sw.Write(" ADR1 ");
-            if (line.Length <= 60)
-            {
-                sw.Write(AddressLine1);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 60));
-                System.Diagnostics.Debug.WriteLine("Truncating AddressLine1");
-            }
+        if (!linesUnderValues.TryGetValue(tag, out var kept) || kept.Value != value)
+        {
+            kept = (value, []);
+            linesUnderValues[tag] = kept;
         }
 
-        if (!string.IsNullOrEmpty(AddressLine2))
+        return kept.Lines;
+    }
+
+    /// <summary>
+    /// Keeps the lines under a value with it when a CONT or CONC line after them adds to the value.
+    /// </summary>
+    /// <param name="tag">The value's tag, such as ADDR.</param>
+    /// <param name="value">The value as read so far.</param>
+    internal void MoveLinesUnder(string tag, string value)
+    {
+        if (linesUnderValues?.TryGetValue(tag, out var kept) == true)
         {
-            if (levelPlusOne == null)
-            {
-                levelPlusOne = (level + 1).ToString();
-            }
+            linesUnderValues[tag] = (value, kept.Lines);
+        }
+    }
 
-            string line = AddressLine2.Replace("@", "@@");
+    /// <summary>
+    /// Gets the PHON, EMAIL, FAX and WWW lines read after the three of each that <see cref="Phone1"/> to
+    /// <see cref="Www3"/> hold. GEDCOM 7.0 allows any number of each and 5.5.1 allows three, so those of a 7.0 file are
+    /// written to 7.0 only. Those of a 5.5.1 file are written to both, as the file had them.
+    /// </summary>
+    internal List<GedcomCustomTag> FurtherContacts => furtherContacts ??= [];
 
-            sw.Write(Environment.NewLine);
-            sw.Write(levelPlusOne);
-            sw.Write(" ADR2 ");
-            if (line.Length <= 60)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 60));
-                System.Diagnostics.Debug.WriteLine("Truncating AddressLine2");
-            }
+    private List<GedcomCustomTag> KeptLinesUnder(string tag, string value)
+    {
+        if (linesUnderValues == null || !linesUnderValues.TryGetValue(tag, out var kept) || kept.Value != value)
+        {
+            return null;
         }
 
-        if (!string.IsNullOrEmpty(AddressLine3))
+        return kept.Lines;
+    }
+
+    // Writes one of the address's values and the lines kept from under it.
+    private void OutputPart(TextWriter sw, int level, string tag, string value)
+    {
+        if (string.IsNullOrEmpty(value))
         {
-            if (levelPlusOne == null)
-            {
-                levelPlusOne = (level + 1).ToString();
-            }
-
-            string line = AddressLine3.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelPlusOne);
-            sw.Write(" ADR3 ");
-            if (line.Length <= 60)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 60));
-                System.Diagnostics.Debug.WriteLine("Truncating AddressLine3");
-            }
+            return;
         }
 
-        if (!string.IsNullOrEmpty(City))
+        sw.Write($"{Environment.NewLine}{level} {tag} ");
+        WriteValue(sw, value, level);
+        OutputLinesUnder(sw, tag, value, level + 1);
+    }
+
+    private static void WriteValue(TextWriter sw, string value, int level)
+    {
+        var isForGedcom7Writer = sw is Parser.GedcomStreamWriter { IsForGedcom7Writer: true };
+
+        Util.SplitLineText(sw, value, level, isForGedcom7Writer ? int.MaxValue : MaxLineValueLength);
+    }
+
+    private void OutputLinesUnder(TextWriter sw, string tag, string value, int level)
+    {
+        foreach (var line in KeptLinesUnder(tag, value) ?? [])
         {
-            if (levelPlusOne == null)
-            {
-                levelPlusOne = (level + 1).ToString();
-            }
-
-            string line = City.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelPlusOne);
-            sw.Write(" CITY ");
-            if (line.Length <= 60)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 60));
-                System.Diagnostics.Debug.WriteLine("Truncating City");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(State))
-        {
-            if (levelPlusOne == null)
-            {
-                levelPlusOne = (level + 1).ToString();
-            }
-
-            string line = State.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelPlusOne);
-            sw.Write(" STAE ");
-            if (line.Length <= 60)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 60));
-                System.Diagnostics.Debug.WriteLine("Truncating State");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(PostCode))
-        {
-            if (levelPlusOne == null)
-            {
-                levelPlusOne = (level + 1).ToString();
-            }
-
-            string line = PostCode.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelPlusOne);
-            sw.Write(" POST ");
-            if (line.Length <= 10)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 10));
-                System.Diagnostics.Debug.WriteLine("Truncating PostCode");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(Country))
-        {
-            if (levelPlusOne == null)
-            {
-                levelPlusOne = (level + 1).ToString();
-            }
-
-            string line = Country.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelPlusOne);
-            sw.Write(" CTRY ");
-            if (line.Length <= 60)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 60));
-                System.Diagnostics.Debug.WriteLine("Truncating Country");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(Phone1))
-        {
-            if (levelStr == null)
-            {
-                levelStr = level.ToString();
-            }
-
-            string line = Phone1.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelStr);
-            sw.Write(" PHON ");
-            if (line.Length <= 25)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 25));
-                System.Diagnostics.Debug.WriteLine("Truncating Phone1");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(Phone2))
-        {
-            if (levelStr == null)
-            {
-                levelStr = level.ToString();
-            }
-
-            string line = Phone2.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelStr);
-            sw.Write(" PHON ");
-            if (line.Length <= 25)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 25));
-                System.Diagnostics.Debug.WriteLine("Truncating Phone2");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(Phone3))
-        {
-            if (levelStr == null)
-            {
-                levelStr = level.ToString();
-            }
-
-            string line = Phone3.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelStr);
-            sw.Write(" PHON ");
-            if (line.Length <= 25)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 25));
-                System.Diagnostics.Debug.WriteLine("Truncating Phone3");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(Fax1))
-        {
-            if (levelStr == null)
-            {
-                levelStr = level.ToString();
-            }
-
-            string line = Fax1.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelStr);
-            sw.Write(" FAX ");
-            if (line.Length <= 60)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 60));
-                System.Diagnostics.Debug.WriteLine("Truncating Fax1");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(Fax2))
-        {
-            if (levelStr == null)
-            {
-                levelStr = level.ToString();
-            }
-
-            string line = Fax2.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelStr);
-            sw.Write(" FAX ");
-            if (line.Length <= 60)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 60));
-                System.Diagnostics.Debug.WriteLine("Truncating Fax2");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(Fax3))
-        {
-            if (levelStr == null)
-            {
-                levelStr = level.ToString();
-            }
-
-            string line = Fax3.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelStr);
-            sw.Write(" FAX ");
-            if (line.Length <= 60)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 60));
-                System.Diagnostics.Debug.WriteLine("Truncating Fax3");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(Email1))
-        {
-            if (levelStr == null)
-            {
-                levelStr = level.ToString();
-            }
-
-            string line = Email1.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelStr);
-            sw.Write(" EMAIL ");
-            if (line.Length <= 120)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 120));
-                System.Diagnostics.Debug.WriteLine("Truncating Email1");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(Email2))
-        {
-            if (levelStr == null)
-            {
-                levelStr = level.ToString();
-            }
-
-            string line = Email2.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelStr);
-            sw.Write(" EMAIL ");
-            if (line.Length <= 120)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 120));
-                System.Diagnostics.Debug.WriteLine("Truncating Email2");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(Email3))
-        {
-            if (levelStr == null)
-            {
-                levelStr = level.ToString();
-            }
-
-            string line = Email3.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelStr);
-            sw.Write(" EMAIL ");
-            if (line.Length <= 120)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 120));
-                System.Diagnostics.Debug.WriteLine("Truncating Email3");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(Www1))
-        {
-            if (levelStr == null)
-            {
-                levelStr = level.ToString();
-            }
-
-            string line = Www1.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelStr);
-            sw.Write(" WWW ");
-            if (line.Length <= 120)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 120));
-                System.Diagnostics.Debug.WriteLine("Truncating Www1");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(Www2))
-        {
-            if (levelStr == null)
-            {
-                levelStr = level.ToString();
-            }
-
-            string line = Www2.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelStr);
-            sw.Write(" WWW ");
-            if (line.Length <= 120)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 120));
-                System.Diagnostics.Debug.WriteLine("Truncating Www2");
-            }
-        }
-
-        if (!string.IsNullOrEmpty(Www3))
-        {
-            if (levelStr == null)
-            {
-                levelStr = level.ToString();
-            }
-
-            string line = Www3.Replace("@", "@@");
-
-            sw.Write(Environment.NewLine);
-            sw.Write(levelStr);
-            sw.Write(" WWW ");
-            if (line.Length <= 120)
-            {
-                sw.Write(line);
-            }
-            else
-            {
-                sw.Write(line.Substring(0, 120));
-                System.Diagnostics.Debug.WriteLine("Truncating Www3");
-            }
+            line.Output(sw, level);
         }
     }
 
