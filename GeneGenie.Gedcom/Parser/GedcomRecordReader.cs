@@ -2787,46 +2787,32 @@ public partial class GedcomRecordReader
 
         GedcomIndividualEvent individualEvent;
 
-        // some custom tags we convert to generic facts/events
-        // this means we have to set the line value to the type
-        // they represent, so store the real line value and use
-        // for the event classification.
+        // Family Tree Maker's own tags for some facts become a generic fact or event. Its text is the line's value, and
+        // its TYPE, which code sees as Classification, is the kind of fact the tag stands for.
         string customToGenericClassification = string.Empty;
 
         if (tag.StartsWith("_"))
         {
             switch (tag)
             {
-                // we convert _MILT to EVEN Military Service
                 case "_MILT":
                     tag = "EVEN";
-                    customToGenericClassification = lineValue;
-                    lineValue = "Military Service";
-                    lineValueType = GedcomLineValueType.DataType;
+                    customToGenericClassification = "Military Service";
                     break;
 
-                // we convert _MDCL to FACT Medical
                 case "_MDCL":
                     tag = "FACT";
-                    customToGenericClassification = lineValue;
-                    lineValue = "Medical";
-                    lineValueType = GedcomLineValueType.DataType;
+                    customToGenericClassification = "Medical";
                     break;
 
-                // we convert _HEIG to FACT Height
                 case "_HEIG":
                     tag = "FACT";
-                    customToGenericClassification = lineValue;
-                    lineValue = "Height";
-                    lineValueType = GedcomLineValueType.DataType;
+                    customToGenericClassification = "Height";
                     break;
 
-                // we convert _WEIG to FACT Weight
                 case "_WEIG":
                     tag = "FACT";
-                    customToGenericClassification = lineValue;
-                    lineValue = "Weight";
-                    lineValueType = GedcomLineValueType.DataType;
+                    customToGenericClassification = "Weight";
                     break;
                 default:
                     GedcomCustomRecord custom = new GedcomCustomRecord();
@@ -5994,17 +5980,27 @@ public partial class GedcomRecordReader
         }
         else if (Parser.IsGedcom7 && level == association.ParsingLevel + 2 && tag == "PHRASE" && parseState.PreviousTag == "ROLE")
         {
-            // ROLE OTHER names its role in the PHRASE, which is then the description, as 5.5.1's RELA was.
+            // ROLE OTHER names its role in the PHRASE, which is then the description, as 5.5.1's RELA was. So does a ROLE
+            // with no value, which both writers write as OTHER.
             // A PHRASE under any other role is kept by KeepGedcom7Line.
             if (lineValueType == GedcomLineValueType.DataType)
             {
                 association.Description = lineValue;
+                association.MoveLinesUnder("ROLE", association.Description);
+            }
+            else if (PeekContinuationLine(isAfterContinuation: false) != null)
+            {
+                // The phrase's first line is empty. The CONT lines after it are added to the description, which must not
+                // still be OTHER then.
+                association.Description = string.Empty;
+                association.MoveLinesUnder("ROLE", association.Description);
             }
         }
         else if (Parser.IsGedcom7 && level == association.ParsingLevel + 3 && tag is "CONT" or "CONC" && parseState.PreviousTag == "PHRASE")
         {
             // The description in ROLE OTHER's PHRASE, continued.
             association.Description += ContinuedText();
+            association.MoveLinesUnder("ROLE", association.Description);
         }
         else
         {
@@ -7046,7 +7042,7 @@ public partial class GedcomRecordReader
                 && level == lastDateLine.Level + 1
                 => (lastDateLine.Date.Gedcom7LinesUnder("DATE", lastDateLine.Date.Period), true),
             (GedcomAssociation, 1, "PHRASE") => (current.CustomTags, true),
-            (GedcomAssociation association, 2, "PHRASE") when parentTag == "ROLE" && association.Description != "OTHER"
+            (GedcomAssociation association, 2, "PHRASE") when parentTag == "ROLE" && association.Description is not (null or "OTHER")
                 => (current.Gedcom7LinesUnder("ROLE", association.Description), true),
             _ => (null, false),
         };
@@ -7124,7 +7120,7 @@ public partial class GedcomRecordReader
             (GedcomName name, 2, _) when GedcomName.IsPieceTag(parentTag)
                 => current.Gedcom7LinesUnder(parentTag, name.PieceValue(parentTag)),
             (GedcomName name, 2, "TYPE") => current.Gedcom7LinesUnder("TYPE", name.Type),
-            (GedcomAssociation association, 2, "ROLE") => current.Gedcom7LinesUnder("ROLE", association.Description),
+            (GedcomAssociation association, 2, "RELA" or "ROLE") when !string.IsNullOrEmpty(association.Description) => current.Gedcom7LinesUnder("ROLE", association.Description),
             (GedcomFamilyLink link, 2, "PEDI") => current.Gedcom7LinesUnder("PEDI", link.Pedigree),
             (GedcomFamilyLink link, 2, "STAT") => current.Gedcom7LinesUnder("STAT", link.Status),
             (GedcomSourceCitation, 2, "DATA") => current.Gedcom7LinesUnder("DATA", null),
@@ -7593,6 +7589,14 @@ public partial class GedcomRecordReader
         // header's PLAC, which 5.5.1 has too, is kept as a structure of its own. A family's NCHI has nothing under it
         // either. CONT and CONC are part of the line above them.
         var isDirectlyUnderKept = level == keptGedcom7Structure.Level + 1;
+
+        // 5.5.1 has the lines under a name's further pieces under its one piece, and they are written there as those under
+        // the first piece are, even one that points to nothing.
+        if (isDirectlyUnderKept && customTagOwner is GedcomName && GedcomName.IsPieceTag(parentTag) && line.Tag.StartsWith('_'))
+        {
+            line.IsGedcom7Only = false;
+        }
+
         var isUnderPlaceOrMultimedia = parentTag is "PLAC" or "OBJE" && !isDirectlyUnderKept;
         var isUnderNumberOfChildren = parentTag == "NCHI" && isDirectlyUnderKept;
         line.IsGedcom7Only |= Parser.IsGedcom7 && !Parser.Tag.StartsWith('_') && tag is not ("CONT" or "CONC")

@@ -93,6 +93,28 @@ public sealed class Gedcom7RepeatedNamePieceTest : IDisposable
         Assert.Contains(pieceLine, Gedcom7Output.Structure(written, NameLine));
     }
 
+    /// <summary>
+    /// An extension structure under any of the pieces is written under the one piece 5.5.1 has, so none is lost.
+    /// </summary>
+    /// <param name="pieceLines">The lines under the NAME, separated by a bar.</param>
+    /// <param name="expected">The piece written to 5.5.1, lines separated by a bar.</param>
+    [Theory]
+    [InlineData("2 GIVN John|2 GIVN Paul|3 _X a", "2 GIVN John, Paul|3 _X a")]
+    [InlineData("2 GIVN John|3 _X a|2 GIVN Paul|3 _X b|4 _Y c", "2 GIVN John, Paul|3 _X a|3 _X b|4 _Y c")]
+    [InlineData("2 GIVN John|2 GIVN Paul|3 _X a|2 GIVN Mark|3 _X b", "2 GIVN John, Paul, Mark|3 _X a|3 _X b")]
+    [InlineData("2 GIVN John|2 GIVN Paul|3 CONT Mark|3 _X a", "2 GIVN John, Paul|3 CONT Mark|3 _X a")]
+    [InlineData("2 GIVN John|2 GIVN Paul|3 CONT Mark|4 _X a", "2 GIVN John, Paul|3 CONT Mark|3 _X a")]
+    [InlineData("2 GIVN John|2 GIVN Paul|3 _X @VOID@|4 _Y b", "2 GIVN John, Paul|3 _X @VOID@|4 _Y b")]
+    public void Extension_under_a_repeated_piece_is_written_to_gedcom551(string pieceLines, string expected)
+    {
+        var expectedLines = expected.Split('|');
+        var database = Read("0 @I1@ INDI|1 NAME John Paul /Lee/|" + pieceLines);
+
+        var written = Gedcom7Files.WriteGedcom551(files, database);
+
+        Assert.Equal(expectedLines, Gedcom7Output.Structure(written, expectedLines[0]));
+    }
+
     private GedcomDatabase Read(string recordLines)
     {
         return GedcomRecordReader.CreateReader(files.Write(Gedcom7Files.Gedcom7(Gedcom7Files.Lines(recordLines))), replaceXRefs: false).Database;

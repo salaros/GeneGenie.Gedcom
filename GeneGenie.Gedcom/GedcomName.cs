@@ -959,7 +959,21 @@ public class GedcomName : GedcomRecord, IComparable<GedcomName>, IComparable, IE
         sw.Write(line);
 
         OutputGedcom7LinesUnder(sw, tagName, tagValue, level + 1);
-        OutputGedcom7LinesUnder(sw, repeatedName, tagValue, level);
+
+        if (isForGedcom7Writer)
+        {
+            OutputGedcom7LinesUnder(sw, repeatedName, tagValue, level);
+            return;
+        }
+
+        // The further pieces' text is in 5.5.1's one piece, CONT lines included, so the lines under them follow it.
+        var linesUnderRepeated = (repeated ?? []).SelectMany(piece => piece.Children)
+            .SelectMany(under => under.Tag is "CONT" or "CONC" ? under.Children : [under]);
+
+        foreach (var lineUnder in linesUnderRepeated)
+        {
+            lineUnder.Output(sw, level + 1);
+        }
     }
 
     // A piece changed by calling code no longer matches the NAME value read or set, so the value is built from the

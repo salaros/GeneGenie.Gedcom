@@ -53,12 +53,9 @@ public class Gedcom7RecordWriter : GedcomFileWriter
     {
         ArgumentNullException.ThrowIfNull(database);
 
-        // Opening the file empties it, so everything that can fail on the database is done first.
         using var content = new MemoryStream();
         WriteGedcom(database, content);
-
-        using var stream = File.Create(file);
-        content.WriteTo(stream);
+        ReplaceFile(file, content);
     }
 
     /// <summary>
@@ -80,6 +77,7 @@ public class Gedcom7RecordWriter : GedcomFileWriter
         var records = gedcom551.Where(record => record.Tag is not ("HEAD" or "TRLR")).ToList();
         var inlineNoteIds = database.Notes.Where(note => note.IsInline).Select(note => note.XRefID).ToHashSet(StringComparer.Ordinal);
         Gedcom7Notes.PutInPlace(header, records, inlineNoteIds);
+        Gedcom7Xrefs.RenameVoidRecord([header, .. records]);
         Gedcom7Migration.MigrateHeader(header, sourceSystem, database.IsReadFromGedcom7);
 
         var recordIds = records.Select(record => record.Xref).ToHashSet(StringComparer.Ordinal);

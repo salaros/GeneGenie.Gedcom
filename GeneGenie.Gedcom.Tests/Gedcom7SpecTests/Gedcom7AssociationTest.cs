@@ -78,6 +78,12 @@ public sealed class Gedcom7AssociationTest : IDisposable
     [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE OTHER|0 @I2@ INDI", "1 ASSO @I2@", "1 ASSO @I2@|2 ROLE OTHER")]
     [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE WITN|3 PHRASE Best man|0 @I2@ INDI", "1 ASSO @I2@", "1 ASSO @I2@|2 ROLE WITN|3 PHRASE Best man")]
     [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE GODP|2 PHRASE Godfather|0 @I2@ INDI", "1 ASSO @I2@", "1 ASSO @I2@|2 ROLE GODP|2 PHRASE Godfather")]
+    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE OTHER|3 _X a|4 _Y b|3 PHRASE Honorary uncle|0 @I2@ INDI", "1 ASSO @I2@", "1 ASSO @I2@|2 ROLE OTHER|3 PHRASE Honorary uncle|3 _X a|4 _Y b")]
+    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE OTHER|3 _X a|3 PHRASE Honorary|4 CONT uncle|3 _Y b|0 @I2@ INDI", "1 ASSO @I2@", "1 ASSO @I2@|2 ROLE OTHER|3 PHRASE Honorary|4 CONT uncle|3 _X a|3 _Y b")]
+    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE OTHER|3 PHRASE Honorary uncle|3 _X a|0 @I2@ INDI", "1 ASSO @I2@", "1 ASSO @I2@|2 ROLE OTHER|3 PHRASE Honorary uncle|3 _X a")]
+    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE OTHER|3 PHRASE|4 CONT Uncle|0 @I2@ INDI", "1 ASSO @I2@", "1 ASSO @I2@|2 ROLE OTHER|3 PHRASE Uncle")]
+    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE OTHER|3 _X a|3 PHRASE|4 CONT Uncle|0 @I2@ INDI", "1 ASSO @I2@", "1 ASSO @I2@|2 ROLE OTHER|3 PHRASE Uncle|3 _X a")]
+    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE|3 PHRASE Uncle|3 _X a|0 @I2@ INDI", "1 ASSO @I2@", "1 ASSO @I2@|2 ROLE OTHER|3 PHRASE Uncle|3 _X a")]
     public void Association_is_written_back_to_gedcom7(string lines, string firstLine, string expected)
     {
         var database = Read(lines);
@@ -99,6 +105,9 @@ public sealed class Gedcom7AssociationTest : IDisposable
     [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE OTHER|3 PHRASE Honorary uncle|0 @I2@ INDI", "1 ASSO @I2@|2 RELA Honorary uncle")]
     [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE WITN|3 PHRASE Best man|0 @I2@ INDI", "1 ASSO @I2@|2 RELA Witness")]
     [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE GODP|2 PHRASE Godfather|0 @I2@ INDI", "1 ASSO @I2@|2 RELA Godparent")]
+    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE OTHER|3 _X a|3 PHRASE Honorary uncle|0 @I2@ INDI", "1 ASSO @I2@|2 RELA Honorary uncle|3 _X a")]
+    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE OTHER|3 PHRASE|4 CONT Uncle|0 @I2@ INDI", "1 ASSO @I2@|2 RELA |3 CONT Uncle")]
+    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 ROLE|3 PHRASE Uncle|3 _X a|0 @I2@ INDI", "1 ASSO @I2@|2 RELA Uncle|3 _X a")]
     public void Role_is_written_to_gedcom551_as_a_relation(string lines, string expected)
     {
         var database = Read(lines);
