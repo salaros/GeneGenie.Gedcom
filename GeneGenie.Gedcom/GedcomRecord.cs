@@ -1030,7 +1030,8 @@ public abstract class GedcomRecord
     }
 
     /// <summary>
-    /// Keeps the lines under a value with it when a CONT or CONC line after them adds to the value.
+    /// Keeps the lines under a value with it when a line after them changes the value, such as a CONT that adds to it or the
+    /// PHRASE that takes the place of an association's role OTHER.
     /// </summary>
     /// <param name="name">Names the value, as for <see cref="Gedcom7LinesUnder"/>.</param>
     /// <param name="value">The value as read so far.</param>

@@ -486,36 +486,45 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
     }
 
     /// <summary>
-    /// Gets the height.
+    /// Gets the person's first fact whose TYPE, its <see cref="GedcomEvent.Classification"/>, is Height. The fact's
+    /// <see cref="GedcomEvent.EventName"/> is its text, such as 180. If there is none, a fact from a file that an earlier version of
+    /// this library saved is looked for, which has the two the other way round: Height is its EventName, and the text is its
+    /// Classification.
     /// </summary>
     /// <value>
-    /// The height.
+    /// The fact, or null if there is none.
     /// </value>
     public GedcomIndividualEvent Height
     {
-        get { return Attributes.FirstOrDefault(a => a.EventType == GedcomEventType.GenericFact && string.Compare(a.EventName, "Height") == 0); }
+        get { return FindFact("Height"); }
     }
 
     /// <summary>
-    /// Gets the weight.
+    /// Gets the person's first fact whose TYPE, its <see cref="GedcomEvent.Classification"/>, is Weight. The fact's
+    /// <see cref="GedcomEvent.EventName"/> is its text. If there is none, a fact from a file that an earlier version of
+    /// this library saved is looked for, which has the two the other way round: Weight is its EventName, and the text is its
+    /// Classification.
     /// </summary>
     /// <value>
-    /// The weight.
+    /// The fact, or null if there is none.
     /// </value>
     public GedcomIndividualEvent Weight
     {
-        get { return Attributes.FirstOrDefault(a => a.EventType == GedcomEventType.GenericFact && string.Compare(a.EventName, "Weight") == 0); }
+        get { return FindFact("Weight"); }
     }
 
     /// <summary>
-    /// Gets the medical event.
+    /// Gets the person's first fact whose TYPE, its <see cref="GedcomEvent.Classification"/>, is Medical. The fact's
+    /// <see cref="GedcomEvent.EventName"/> is its text. If there is none, a fact from a file that an earlier version of
+    /// this library saved is looked for, which has the two the other way round: Medical is its EventName, and the text is its
+    /// Classification.
     /// </summary>
     /// <value>
-    /// The medical event.
+    /// The fact, or null if there is none.
     /// </value>
     public GedcomIndividualEvent Medical
     {
-        get { return Attributes.FirstOrDefault(a => a.EventType == GedcomEventType.GenericFact && string.Compare(a.EventName, "Medical") == 0); }
+        get { return FindFact("Medical"); }
     }
 
     /// <summary>
@@ -1653,6 +1662,15 @@ public class GedcomIndividualRecord : GedcomRecord, IComparable, IComparable<Ged
         }
 
         OutputLinesWrittenLast(tw, Level + 1);
+    }
+
+    // The first fact whose TYPE is the kind. Earlier versions of the library saved Family Tree Maker's facts with the text
+    // and the TYPE the other way round, so if there is none, the first fact whose text is the kind.
+    private GedcomIndividualEvent FindFact(string kind)
+    {
+        var facts = Attributes.Where(fact => fact.EventType == GedcomEventType.GenericFact).ToList();
+
+        return facts.Find(fact => fact.Classification == kind) ?? facts.Find(fact => fact.EventName == kind);
     }
 
     private int CompareEvents(GedcomRecordList<GedcomIndividualEvent> thisEvents, GedcomRecordList<GedcomIndividualEvent> otherEvents)

@@ -48,4 +48,16 @@ public abstract class GedcomFileWriter
     /// Gets the clock the date in the header comes from, which a test can replace.
     /// </summary>
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    /// <summary>
+    /// Replaces a file with the finished output. Opening the file empties it, so everything that can fail on the database
+    /// is done before this. Another program may have the file open to read, such as a viewer, if it lets others write.
+    /// </summary>
+    /// <param name="file">The path of the file to write.</param>
+    /// <param name="content">What to write.</param>
+    private protected static void ReplaceFile(string file, MemoryStream content)
+    {
+        using var stream = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.Read);
+        content.WriteTo(stream);
+    }
 }

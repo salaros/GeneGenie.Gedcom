@@ -235,12 +235,13 @@ public class GedcomParser
                     }
 
                     bool hadLevel = false;
-                    int lvl = 0;
+                    long lvl = 0;
                     while (temp < len && IsDigit(data[temp]))
                     {
                         hadLevel = true;
-                        lvl *= 10;
-                        lvl += data[temp++] - '0';
+
+                        // Stops at a number no line can have, rather than wrapping round to a small one.
+                        lvl = Math.Min((lvl * 10) + (data[temp++] - '0'), int.MaxValue);
                     }
 
                     // possible we had data after eating white space
@@ -272,10 +273,10 @@ public class GedcomParser
                     }
                     else
                     {
-                        Level = lvl;
+                        Level = (int)lvl;
 
-                        // 7.0 has no level limit
-                        if (!isGedcom7 && Level > MaxLevel)
+                        // 7.0 has no level limit, but int.MaxValue stands for that number and any bigger one.
+                        if (Level == int.MaxValue || (!isGedcom7 && Level > MaxLevel))
                         {
                             ErrorState = GedcomErrorState.LevelInvalid;
                             Level = -1;

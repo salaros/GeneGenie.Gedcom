@@ -37,6 +37,7 @@ Gedcom7RecordWriter.WriteGedcom
                                                 so 7.0-only lines are written and derived name pieces aren't
   Gedcom551Lines.Parse                          text -> Gedcom7Node trees
   Gedcom7Notes.PutInPlace                       a note record with one pointer -> a NOTE in its place
+  Gedcom7Xrefs.RenameVoidRecord                 a 5.5.1 record named VOID, before @VOID@ means nothing
   Gedcom7Migration.MigrateHeader / Migrate      the migration guide's steps, record by record:
     Gedcom7RequiredStructures                     structures 7.0 requires
     Gedcom7Coordinates                            LATI and LONG values, such as 18.15N -> N18.15

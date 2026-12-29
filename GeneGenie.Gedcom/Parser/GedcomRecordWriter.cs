@@ -106,17 +106,16 @@ public class GedcomRecordWriter : GedcomFileWriter
     }
 
     /// <summary>
-    /// Outputs a GedcomDatabase to the given file.
+    /// Outputs a GedcomDatabase to the given file, replacing anything already there. A database that can't be written
+    /// leaves the file as it was.
     /// </summary>
     /// <param name="database">The GedcomDatabase to write.</param>
     /// <param name="file">The filename to write to.</param>
     public void WriteGedcom(GedcomDatabase database, string file)
     {
-        Encoding enc = new UTF8Encoding();
-        using (var writer = new GedcomStreamWriter(file, false, enc))
-        {
-            Write(database, writer);
-        }
+        using var content = new MemoryStream();
+        WriteGedcom(database, content);
+        ReplaceFile(file, content);
     }
 
     /// <summary>

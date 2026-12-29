@@ -79,10 +79,10 @@ public sealed class GedcomLossFinder
 
         var (tag, value, type) = line.Tag switch
         {
-            "_MILT" => ("EVEN", "Military Service", line.Value),
-            "_MDCL" => ("FACT", "Medical", line.Value),
-            "_HEIG" => ("FACT", "Height", line.Value),
-            "_WEIG" => ("FACT", "Weight", line.Value),
+            "_MILT" => ("EVEN", line.Value, "Military Service"),
+            "_MDCL" => ("FACT", line.Value, "Medical"),
+            "_HEIG" => ("FACT", line.Value, "Height"),
+            "_WEIG" => ("FACT", line.Value, "Weight"),
             _ => default,
         };
 

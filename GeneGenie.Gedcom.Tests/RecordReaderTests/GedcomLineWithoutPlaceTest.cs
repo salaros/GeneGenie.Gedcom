@@ -36,7 +36,7 @@ public sealed class GedcomLineWithoutPlaceTest : IDisposable
     [InlineData("0 @I1@ INDI|1 SEX M|1 SEX F", "0 @I1@ INDI|1 SEX M|1 SEX F")]
     [InlineData("0 @I1@ INDI|1 SEX male", "1 SEX male")]
     [InlineData("0 @I1@ INDI|1 _DEG PhD|2 DATE 1990", "1 _DEG PhD|2 DATE 1990")]
-    [InlineData("0 @I1@ INDI|1 _MILT Navy|2 DATE 1940", "1 EVEN Military Service|2 TYPE Navy|2 DATE 1940")]
+    [InlineData("0 @I1@ INDI|1 _MILT Navy|2 DATE 1940", "1 EVEN Navy|2 TYPE Military Service|2 DATE 1940")]
     [InlineData("0 @I1@ INDI|1 BIRT Y|2 DATE 1900|2 DATE 1901", "1 BIRT Y|2 DATE 1900|2 DATE 1901")]
     [InlineData("0 @M1@ OBJE|1 FILE a.jpg|2 FORM jpg|2 _PRIM N", "1 FILE a.jpg|2 FORM jpg|2 _PRIM N")]
     [InlineData("0 @S1@ SOUR|1 DATA|2 EVEN|3 DATE FROM 1900 TO 1901", "2 EVEN|3 DATE FROM 1900 TO 1901")]
@@ -55,8 +55,8 @@ public sealed class GedcomLineWithoutPlaceTest : IDisposable
     [InlineData("0 @S1@ SOUR|1 TITL a|2 _X x|2 CONT b", "1 TITL a|2 CONT b|2 _X x")]
     [InlineData("0 @R1@ REPO|1 NAME r|1 ADDR a|2 _X x|2 CONT b", "1 ADDR a|2 CONT b|2 _X x")]
     [InlineData("0 @I1@ INDI|1 BIRT|2 ADDR a|3 _X x|3 CONT b|3 CITY c", "2 ADDR a|3 CONT b|3 _X x|3 CITY c")]
-    [InlineData("0 @I1@ INDI|1 _HEIG 180|2 TYPE cm", "1 FACT Height|2 TYPE 180|2 TYPE cm")]
-    [InlineData("0 @I1@ INDI|1 _MILT US Army|2 TYPE foo", "1 EVEN Military Service|2 TYPE US Army|2 TYPE foo")]
+    [InlineData("0 @I1@ INDI|1 _HEIG 180|2 TYPE cm", "1 FACT 180|2 TYPE Height|2 TYPE cm")]
+    [InlineData("0 @I1@ INDI|1 _MILT US Army|2 TYPE foo", "1 EVEN US Army|2 TYPE Military Service|2 TYPE foo")]
     [InlineData("0 @I1@ INDI|1 REFN a|1 REFN b|2 CHAN|3 DATE 13 MAY 1925|4 TIME 06:09:19", "1 REFN b|2 CHAN|3 DATE 13 MAY 1925|4 TIME 06:09:19")]
     [InlineData("0 @M1@ OBJE|1 FILE a|1 RESN privacy", "1 RESN privacy")]
     [InlineData("0 @S1@ SOUR|1 TEXT|2 CONT first|2 CONT second", "1 TEXT|2 CONT first|2 CONT second")]
@@ -82,6 +82,7 @@ public sealed class GedcomLineWithoutPlaceTest : IDisposable
     [InlineData("0 @I1@ INDI|1 FAMC @F1@|2 PEDI|3 _FOO a|0 @F1@ FAM|1 CHIL @I1@", "1 FAMC @F1@|2 PEDI|3 _FOO a")]
     [InlineData("0 @I1@ INDI|1 SOUR @S1@|2 PAGE|3 _FOO a|0 @S1@ SOUR", "1 SOUR @S1@|2 PAGE|3 _FOO a")]
     [InlineData("0 @S1@ SOUR|1 REPO @R1@|2 CALN 1|3 MEDI Scrapbook|2 CALN 2|3 MEDI Tablet|0 @R1@ REPO|1 NAME r", "2 CALN 2|3 MEDI Tablet")]
+    [InlineData("0 @I1@ INDI|1 ASSO @I2@|2 RELA Uncle|3 _X a|0 @I2@ INDI", "1 ASSO @I2@|2 RELA Uncle|3 _X a")]
     public void Kept_line_is_written_back(string recordLines, string expected)
     {
         var expectedLines = expected.Split('|');
